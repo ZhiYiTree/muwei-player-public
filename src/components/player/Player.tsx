@@ -1,0 +1,566 @@
+import { ArrowLeft, Captions, Info, PictureInPicture2, SlidersHorizontal } from "lucide-react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAdaptiveGlass } from "../../features/glass/useAdaptiveGlass";
+import { usePictureInPicture } from "../../features/playback/usePictureInPicture";
+import { formatTime, isSubtitleFile, isVideoFile, type PlaybackEnginePreference, type VideoQualityProfile } from "../../features/playback/playbackTypes";
+import { usePlayback } from "../../features/playback/usePlayback";
+import { useTemporarySpeedBoost } from "../../features/playback/useTemporarySpeedBoost";
+import { usePlaybackShortcuts } from "../../features/playback/usePlaybackShortcuts";
+import { useTrackpadGestures } from "../../features/playback/useTrackpadGestures";
+import { usePlayerSessionSelector } from "../../features/playerSession/usePlayerSession";
+import { playerSessionStore } from "../../features/playerSession/playerSessionStore";
+import { playbackStore } from "../../features/playback/playbackStore";
+import { SidePanel, type PanelKind } from "../panels/SidePanel";
+import { IconButton } from "../ui/IconButton";
+import { LumiGlassButton, LumiGlassSurface } from "../glass";
+import { FloatingControls } from "./FloatingControls";
+import { PlayerControlCenter } from "./PlayerControlCenter";
+import { PlayerChrome } from "./PlayerChrome";
+import { VideoSurface } from "./VideoSurface";
+import { toast } from "../ui/Toast";
+import { createSourceIdentity, type LocalFileSource } from "../../features/filesystem/fileSystemTypes";
+import { fs } from "../../features/filesystem/fileSystemAdapter";
+import { mediaHistory } from "../../features/storage/mediaHistoryStore";
+import { storage } from "../../features/storage/localStorageAdapter";
+import { useSubtitlePreferences, usePlayerPreferences } from "../../features/storage/usePersistentSettings";
+import { POS_CN, POS_CN_REV, SIZE_CN, SIZE_CN_REV, type PlayerPreferences, type VideoFitMode } from "../../features/storage/storageTypes";
+import { useVideoHost } from "../../features/videoHost/useVideoHost";
+import { getSubtitleSafeArea } from "../../features/subtitles/subtitleService";
+
+type Props = {
+  pendingFile: LocalFileSource | null;
+  pendingSubtitle: LocalFileSource | null;
+  resumeHint: { expectedId: string; expectedPosition: number } | null;
+  onOpenFile: (file: LocalFileSource) => void;
+  onBack: () => void;
+};
+
+const SAVE_INTERVAL_MS = 5000;
+export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, onBack }: Props) {
+  const playerRef = useRef<HTMLElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoHostRef = useRef<HTMLDivElement | null>(null);
+  const { prefs: subPrefs, update: updateSubPrefs } = useSubtitlePreferences();
+  const { prefs: playerPrefs, update: updatePlayerPrefs, loaded: prefsLoaded } = usePlayerPreferences();
+  const playbackEngine = usePlayerSessionSelector((state) => state.engine);
+  const capabilities = usePlayerSessionSelector((state) => state.capabilities);
+  const videoHost = useVideoHost(videoHostRef, capabilities.supportsVideoHost);
+  const { actions, commandService, mpvAvailable } = usePlayback(videoRef, {
+    enginePreference: playerPrefs.playbackEngine,
+    qualityProfile: playerPrefs.videoQuality,
+    videoHostHwnd: videoHost.hwnd,
+    videoFitMode: playerPrefs.videoFitMode,
+  });
+  const phase = usePlayerSessionSelector((state) => state.status);
+  const title = usePlayerSessionSelector((state) => state.title);
+  const duration = usePlayerSessionSelector((state) => state.duration);
+  const isPlaying = usePlayerSessionSelector((state) => state.isPlaying);
+  const isPaused = usePlayerSessionSelector((state) => state.isPaused);
+  const volume = usePlayerSessionSelector((state) => state.volume);
+  const muted = usePlayerSessionSelector((state) => state.muted);
+  const speed = usePlayerSessionSelector((state) => state.speed);
+  const error = usePlayerSessionSelector((state) => state.error);
+  const subtitleTracks = usePlayerSessionSelector((state) => state.subtitleTracks);
+  const audioTracks = usePlayerSessionSelector((state) => state.audioTracks);
+  const [panel, setPanel] = useState<PanelKind | "controls" | null>(null);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [autoLoad, setAutoLoad] = useState(true);
+  const [delay, setDelay] = useState(0);
+  const [subtitleName, setSubtitleName] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const loadedMediaId = useRef<string | null>(null);
+  const checkedSubtitleMediaId = useRef<string | null>(null);
+  const returnToMpvAfterPip = useRef(false);
+  const pipPosition = useRef(0);
+  const restoredRef = useRef(false);
+  const pictureInPicture = usePictureInPicture(videoRef);
+  const temporaryBoost = useTemporarySpeedBoost({ commands: commandService });
+
+  const subtitleSize = SIZE_CN[subPrefs.size];
+  const subtitlePosition = POS_CN[subPrefs.position];
+  const encoding = subPrefs.encoding;
+  const fitMode = playerPrefs.videoFitMode;
+  useEffect(() => playerSessionStore.setSubtitlePreferences(subPrefs), [subPrefs]);
+  useEffect(() => playerSessionStore.setVideoFitMode(fitMode), [fitMode]);
+  const adaptiveGlass = useAdaptiveGlass(videoRef, {
+    controlsVisible,
+    playing: isPlaying,
+    panelOpen: Boolean(panel),
+    fullscreen,
+    intensity: playerPrefs.glassIntensity,
+    mediaKey: loadedMediaId.current ?? undefined,
+    enabled: capabilities.supportsFrameTintSampling,
+  });
+  const ambientSample = adaptiveGlass.samples.bottom;
+  const subtitleReadability = ambientSample.complexity > 0.56 ? "complex" : ambientSample.luminance > 0.66 ? "bright" : "calm";
+  const ambientRgb = ambientSample.averageRgb ?? [52, 58, 70];
+  const brightTint = ambientRgb.map((value) => Math.round(value + (255 - value) * 0.45)).join(" ");
+  const playerStyle = {
+    "--frame-tint": ambientRgb.join(" "),
+    "--frame-tint-bright": brightTint,
+    "--ambient-luminance": ambientSample.luminance,
+  } as CSSProperties;
+
+  // 应用播放器偏好
+  useEffect(() => {
+    if (!prefsLoaded || !videoRef.current) return;
+    void actions.setVolume(playerPrefs.volume);
+    void actions.setMuted(playerPrefs.muted);
+    void actions.setSpeed(playerPrefs.speed);
+    if (playerPrefs.lastPanel) setPanel(playerPrefs.lastPanel as PanelKind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefsLoaded]);
+
+  // 加载文件
+  useEffect(() => {
+    if (!pendingFile || !prefsLoaded || !videoHost.ready) return;
+    const mediaId = createSourceIdentity(pendingFile).id;
+    if (loadedMediaId.current === mediaId) return;
+    restoredRef.current = false;
+    checkedSubtitleMediaId.current = null;
+    loadedMediaId.current = mediaId;
+    setSubtitleName(null);
+    void actions.loadFile(pendingFile);
+  }, [pendingFile, prefsLoaded, videoHost.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 元数据就绪：恢复进度 + 写最近播放 + 生成缩略图
+  useEffect(() => {
+    const currentPlayback = playbackStore.get();
+    if (currentPlayback.duration !== duration || currentPlayback.title !== title) return;
+    if (!duration || !pendingFile || title !== pendingFile.name || !loadedMediaId.current || restoredRef.current) return;
+    const mediaId = loadedMediaId.current;
+    restoredRef.current = true;
+    void (async () => {
+      // 优先用 App 传来的 resumeHint（重选匹配成功）
+      if (resumeHint && resumeHint.expectedId === mediaId) {
+        await actions.seekTo(resumeHint.expectedPosition);
+        restoredRef.current = true;
+      } else {
+        const saved = await storage.getPlaybackState(mediaId);
+        if (saved && saved.progress < 95 && saved.position > 1) {
+          await actions.seekTo(saved.position);
+          toast(`已从 ${formatTime(saved.position)} 继续播放`);
+        }
+      }
+      const savedPosRaw = resumeHint?.expectedId === mediaId
+        ? resumeHint.expectedPosition
+        : (await storage.getPlaybackState(mediaId))?.position ?? 0;
+      const savedPos = Math.max(0, Math.min(duration, savedPosRaw));
+      const progress = duration > 0 ? Math.min(100, (savedPos / duration) * 100) : 0;
+      // 先查是否已有 posterKey/tint
+      const existing = await mediaHistory.getAll();
+      const prev = existing.find((x) => x.id === mediaId);
+      await mediaHistory.upsert({
+        id: mediaId,
+        title,
+        fileName: pendingFile?.name || title,
+        filePath: pendingFile instanceof File ? undefined : pendingFile.path,
+        fileSize: pendingFile instanceof File ? pendingFile.size : pendingFile?.size,
+        duration,
+        lastPosition: savedPos,
+        progress,
+        lastPlayedAt: Date.now(),
+        addedAt: prev?.addedAt ?? Date.now(),
+        posterKey: prev?.posterKey,
+        posterTint: prev?.posterTint,
+      });
+      // 缩略图生成：已有则跳过，否则生成并回写 posterKey/posterTint
+      if (pendingFile instanceof File && !prev?.posterKey) {
+        const { generatePoster } = await import("../../features/assets/thumbnailGenerator");
+        const result = await generatePoster(pendingFile, mediaId);
+        if (result) {
+          await mediaHistory.upsert({
+            id: mediaId,
+            title,
+            fileName: pendingFile?.name || title,
+            fileSize: pendingFile.size,
+            duration,
+            lastPosition: savedPos,
+            progress,
+            lastPlayedAt: Date.now(),
+            addedAt: prev?.addedAt ?? Date.now(),
+            posterKey: result.posterKey,
+            posterTint: result.tint,
+          });
+        }
+      }
+    })();
+  }, [duration, title]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 自动加载同名字幕 / App 传来的字幕
+  useEffect(() => {
+    if (!pendingFile || !duration) return;
+    void (async () => {
+      if (pendingSubtitle) {
+        if (checkedSubtitleMediaId.current === loadedMediaId.current) return;
+        checkedSubtitleMediaId.current = loadedMediaId.current;
+        await loadSubtitleFile(pendingSubtitle);
+        return;
+      }
+      // 查历史字幕绑定
+      const mediaId = loadedMediaId.current;
+      if (!mediaId || checkedSubtitleMediaId.current === mediaId) return;
+      checkedSubtitleMediaId.current = mediaId;
+      const binding = await storage.getSubtitleBinding(mediaId);
+      if (binding) {
+        toast(`上次使用字幕：${binding.subtitleName}。由于浏览器安全限制，请重新选择字幕文件。`);
+      }
+    })();
+  }, [duration, pendingSubtitle]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 进度自动保存
+  const saveProgress = useCallback(async () => {
+    const mediaId = loadedMediaId.current;
+    const playback = playbackStore.get();
+    if (!mediaId || !playback.duration) return;
+    const progress = (playback.position / playback.duration) * 100;
+    const completed = progress >= 95 || (!playback.isPlaying && playback.position >= playback.duration - 1);
+    await mediaHistory.savePlayback({
+      mediaId,
+      duration: playback.duration,
+      position: playback.position,
+      progress,
+      lastPlayedAt: Date.now(),
+      completed,
+    });
+  }, []);
+
+  const handleOpenFile = useCallback(async () => {
+    await saveProgress();
+    const picked = await fs.pickVideoFile();
+    if (!picked) return;
+    onOpenFile(picked.file);
+  }, [onOpenFile, saveProgress]);
+
+  const handlePictureInPicture = useCallback(async () => {
+    if (!pictureInPicture.supported) {
+      toast("当前环境暂不支持系统画中画");
+      return;
+    }
+    if (playbackEngine === "mpv") {
+      if (!pendingFile) return;
+      const position = playbackStore.get().position;
+      pipPosition.current = position;
+      const switched = await actions.switchEngine("html5", pendingFile, position);
+      if (!switched || !await pictureInPicture.enter()) {
+        await actions.switchEngine("mpv", pendingFile, position);
+        toast("当前视频无法进入系统画中画");
+        return;
+      }
+      returnToMpvAfterPip.current = true;
+      toast("已切换到系统画中画");
+      return;
+    }
+    if (!await pictureInPicture.toggle()) toast("系统画中画操作失败，请稍后重试");
+  }, [actions, pendingFile, pictureInPicture, playbackEngine]);
+
+  useEffect(() => {
+    if (pictureInPicture.active || !returnToMpvAfterPip.current || !pendingFile) return;
+    returnToMpvAfterPip.current = false;
+    const videoPosition = videoRef.current?.currentTime ?? 0;
+    const position = Math.max(videoPosition, playbackStore.get().position, pipPosition.current);
+    pipPosition.current = position;
+    void actions.switchEngine("mpv", pendingFile, position);
+  }, [actions, pendingFile, pictureInPicture.active]);
+
+  const setFitMode = useCallback((mode: VideoFitMode) => {
+    updatePlayerPrefs({ videoFitMode: mode });
+    void actions.setVideoFitMode(mode);
+  }, [actions, updatePlayerPrefs]);
+
+  useEffect(() => {
+    if (!isPlaying || !duration) return;
+    const id = window.setInterval(() => void saveProgress(), SAVE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [isPlaying, duration, saveProgress]);
+
+  useEffect(() => {
+    if (!duration || !loadedMediaId.current) return;
+    if (isPaused || (!isPlaying && playbackStore.get().position >= duration - 1)) {
+      void saveProgress();
+    }
+  }, [isPaused, isPlaying, duration, saveProgress]);
+
+  useEffect(() => {
+    const onUnload = () => { void saveProgress(); };
+    window.addEventListener("beforeunload", onUnload);
+    return () => { window.removeEventListener("beforeunload", onUnload); void saveProgress(); };
+  }, [saveProgress]);
+
+  // 偏好持久化
+  useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ volume }); }, [volume]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ muted }); }, [muted]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (prefsLoaded && !temporaryBoost.active && speed <= 2) updatePlayerPrefs({ speed }); }, [speed, temporaryBoost.active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ lastPanel: panel === "subtitles" || panel === "info" ? panel : null }); }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!prefsLoaded || !videoHost.error || playerPrefs.compatibilityNoticeSeen) return;
+    toast("框架内播放暂不可用，已使用兼容窗口。");
+    updatePlayerPrefs({ compatibilityNoticeSeen: true });
+  }, [playerPrefs.compatibilityNoticeSeen, prefsLoaded, updatePlayerPrefs, videoHost.error]);
+
+  useEffect(() => {
+    const onAutoSafe = () => {
+      if (playerPrefs.autoSafeNoticeSeen) return;
+      toast("已为高刷新率视频启用稳定呈现");
+      updatePlayerPrefs({ autoSafeNoticeSeen: true });
+    };
+    window.addEventListener("lumi:mpv-auto-safe", onAutoSafe);
+    return () => window.removeEventListener("lumi:mpv-auto-safe", onAutoSafe);
+  }, [playerPrefs.autoSafeNoticeSeen, updatePlayerPrefs]);
+
+  const showControls = useCallback(() => {
+    setControlsVisible(true);
+    window.clearTimeout(timer.current);
+    if (isPlaying && !panel) timer.current = window.setTimeout(() => setControlsVisible(false), 2500);
+  }, [panel, isPlaying]);
+
+  const toggleFullscreen = useCallback(async () => {
+    await actions.toggleFullscreen();
+    if (isTauri()) setFullscreen(await getCurrentWindow().isFullscreen());
+  }, [actions]);
+
+  useTrackpadGestures(playerRef, commandService, () => void toggleFullscreen());
+
+  useEffect(() => {
+    if (!isTauri()) {
+      const sync = () => setFullscreen(Boolean(document.fullscreenElement));
+      document.addEventListener("fullscreenchange", sync);
+      return () => document.removeEventListener("fullscreenchange", sync);
+    }
+    const appWindow = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    const sync = () => void appWindow.isFullscreen().then(setFullscreen);
+    sync();
+    void appWindow.onResized(sync).then((stop) => { unlisten = stop; });
+    return () => unlisten?.();
+  }, []);
+
+  usePlaybackShortcuts({
+    commands: commandService,
+    temporaryBoost,
+    volume,
+    muted,
+    speed,
+    fullscreen,
+    panel,
+    openFile: () => void handleOpenFile(),
+    toggleFullscreen: () => void toggleFullscreen(),
+    setVolume: (value) => void actions.setVolume(value),
+    setMuted: (value) => void actions.setMuted(value),
+    togglePanel: (kind) => setPanel((current) => current === kind ? null : kind),
+    closePanel: () => setPanel(null),
+  });
+
+  useEffect(() => {
+    temporaryBoost.cancel(true);
+  }, [pendingFile, playbackEngine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { showControls(); return () => window.clearTimeout(timer.current); }, [showControls]);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    void actions.setSubtitlePreferences(subPrefs);
+  }, [actions, playbackEngine, prefsLoaded, subPrefs]);
+
+  // HTML video subtitles: apply the existing preference to real WebVTT cues.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !subtitleName) return;
+    const line = getSubtitleSafeArea(subPrefs.position, controlsVisible || Boolean(panel));
+    const applyPosition = () => {
+      for (const track of [...video.textTracks]) {
+        for (const cue of [...(track.cues ?? [])]) {
+          if (cue instanceof VTTCue) {
+            cue.snapToLines = false;
+            cue.line = line;
+          }
+        }
+        if (track.mode === "showing") {
+          track.mode = "hidden";
+          track.mode = "showing";
+        }
+      }
+    };
+    applyPosition();
+    const id = window.setTimeout(applyPosition, 100);
+    return () => window.clearTimeout(id);
+  }, [controlsVisible, panel, subtitleName, subPrefs.position]);
+
+  // 字幕加载：支持 srt/vtt，ass/ssa 提示
+  const loadSubtitleFile = useCallback(async (file: LocalFileSource) => {
+    const result = await actions.loadSubtitle(file);
+    if (!result) return;
+    setSubtitleName(result.name);
+    if ((result.format === "ass" || result.format === "ssa") && !capabilities.supportsAss) {
+      toast("当前播放环境不渲染 ASS 特效字幕，请使用兼容优先");
+    } else {
+      toast(`已加载字幕：${result.name}`);
+    }
+    // 持久化绑定
+    const mediaId = loadedMediaId.current;
+    if (mediaId) {
+      const id = createSourceIdentity(file).id;
+      await storage.saveSubtitleBinding({ mediaId, subtitleName: file.name, subtitleIdentityId: id, format: result.format, addedAt: Date.now() });
+    }
+  }, [actions]);
+
+  const handleAddSubtitle = useCallback(async () => {
+    const picked = await fs.pickSubtitleFile();
+    if (!picked) return;
+    await loadSubtitleFile(picked.file);
+  }, [loadSubtitleFile]);
+
+  const handleRemoveSubtitle = useCallback(async () => {
+    if (subtitleName) {
+      await actions.selectSubtitleTrack(null);
+      setSubtitleName(null);
+      const mediaId = loadedMediaId.current;
+      if (mediaId) await storage.removeSubtitleBinding(mediaId);
+      toast("已移除字幕");
+    }
+  }, [actions, subtitleName]);
+
+  const onSize = (v: string) => updateSubPrefs({ size: SIZE_CN_REV[v] ?? "standard" });
+  const onPosition = (v: string) => updateSubPrefs({ position: POS_CN_REV[v] ?? "low" });
+  const onEncoding = (v: string) => {
+    const enc = (v === "自动检测（推荐）" || v === "auto" ? "auto" : v.toLowerCase()) as typeof encoding;
+    updateSubPrefs({ encoding: enc });
+    void actions.setEncoding(enc);
+  };
+  const changePlaybackEngine = async (value: PlaybackEnginePreference) => {
+    temporaryBoost.cancel(true);
+    updatePlayerPrefs({ playbackEngine: value });
+    if (!pendingFile) return;
+    await saveProgress();
+    await actions.loadFile(pendingFile, value, playerPrefs.videoQuality);
+  };
+  const changeVideoQuality = async (value: VideoQualityProfile) => {
+    temporaryBoost.cancel(true);
+    updatePlayerPrefs({ videoQuality: value });
+    if (!capabilities.supportsVideoHost || !pendingFile) return;
+    await saveProgress();
+    await actions.loadFile(pendingFile, "compatibility", value);
+  };
+  const effectiveFullscreen = fullscreen;
+  const pipSupported = pictureInPicture.supported && (capabilities.supportsPip || playbackEngine === "mpv");
+
+  return (
+    <main
+      ref={playerRef}
+      className={`player-screen ${isPlaying ? "is-playing" : ""} ${controlsVisible ? "controls-visible" : "controls-hidden"} ${capabilities.supportsVideoHost && videoHost.hwnd ? "is-native-compat" : ""} ${panel ? "has-open-panel" : ""}`}
+      data-glass-cost={adaptiveGlass.lowCost ? "low" : "full"}
+      style={playerStyle}
+      onMouseMove={showControls}
+      onClick={showControls}
+      onContextMenu={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest("textarea, select, [contenteditable='true'], input:not([type]), input[type='text'], input[type='search'], input[type='number'], input[type='password'], input[type='email'], input[type='url'], input[type='tel']")) return;
+        event.preventDefault();
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const files = [...(e.dataTransfer.files ?? [])];
+        const video = files.find((f) => isVideoFile(f.name));
+        const sub = files.find((f) => isSubtitleFile(f.name));
+        if (video) return;
+        e.stopPropagation();
+        if (sub) void loadSubtitleFile(sub);
+      }}
+    >
+      <VideoSurface videoRef={videoRef} videoHostRef={videoHostRef} phase={phase} error={error} nativeVideo={capabilities.supportsVideoHost} fitMode={fitMode} subtitleSize={subPrefs.size} subtitleStyle={subPrefs.stylePreset} subtitleReadability={subtitleReadability} />
+      <PlayerChrome boostActive={temporaryBoost.active}>
+      <header className="top-overlay">
+        <LumiGlassSurface className="title-cluster" preset="chrome" sample={adaptiveGlass.samples["top-left"]} lowCost={adaptiveGlass.lowCost}>
+          <IconButton label="返回首页" onClick={() => { temporaryBoost.cancel(true); onBack(); }}><ArrowLeft size={27} /></IconButton>
+          <strong>{title || "未选择视频"}</strong>
+        </LumiGlassSurface>
+        <div className="top-actions">
+          <LumiGlassSurface className="top-tools" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={adaptiveGlass.lowCost}>
+            <LumiGlassButton aria-label="设置" title="播放器控制中心" aria-pressed={panel === "controls"} active={panel === "controls"} onClick={() => setPanel(panel === "controls" ? null : "controls")}><SlidersHorizontal size={21} /><span>设置</span></LumiGlassButton>
+            <LumiGlassButton aria-label="字幕" title="字幕" aria-pressed={panel === "subtitles"} active={panel === "subtitles"} onClick={() => setPanel(panel === "subtitles" ? null : "subtitles")}><Captions size={22} /><span>字幕</span></LumiGlassButton>
+            <LumiGlassButton aria-label="信息" title="信息" aria-pressed={panel === "info"} active={panel === "info"} onClick={() => setPanel(panel === "info" ? null : "info")}><Info size={22} /><span>信息</span></LumiGlassButton>
+          </LumiGlassSurface>
+          <LumiGlassSurface className="top-tool-satellite" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={adaptiveGlass.lowCost}>
+            <LumiGlassButton aria-label="画中画" title={pipSupported ? "画中画" : "当前播放模式暂不支持系统画中画"} aria-disabled={!pipSupported} aria-pressed={pictureInPicture.active} className={`pip-button ${!pipSupported ? "pip-button--unsupported" : `pip-button--${pictureInPicture.state}`}`} active={pictureInPicture.active} onClick={() => void handlePictureInPicture()}><PictureInPicture2 size={23} /></LumiGlassButton>
+          </LumiGlassSurface>
+        </div>
+      </header>
+
+      {panel && panel !== "controls" && (
+        <SidePanel
+          kind={panel}
+          onClose={() => setPanel(null)}
+          size={subtitleSize}
+          position={subtitlePosition}
+          autoLoad={autoLoad}
+          delay={delay}
+          encoding={encoding}
+          subtitleName={subtitleName}
+          enabled={subPrefs.enabled}
+          stylePreset={subPrefs.stylePreset}
+          overrideAssStyle={subPrefs.overrideAssStyle}
+          subtitleTracks={subtitleTracks}
+          onAddSubtitle={() => void handleAddSubtitle()}
+          onRemoveSubtitle={() => void handleRemoveSubtitle()}
+          onSize={onSize}
+          onPosition={onPosition}
+          onAutoLoad={setAutoLoad}
+          onDelay={setDelay}
+          onEncoding={onEncoding}
+          onEnabled={(enabled) => updateSubPrefs({ enabled })}
+          onStylePreset={(stylePreset) => updateSubPrefs({ stylePreset })}
+          onOverrideAssStyle={(overrideAssStyle) => updateSubPrefs({ overrideAssStyle })}
+          onSubtitleTrack={(id) => void actions.selectSubtitleTrack(id)}
+          glassSample={adaptiveGlass.samples.panel}
+          glassIntensity={adaptiveGlass.intensity}
+          playing={isPlaying}
+          lowCost={adaptiveGlass.lowCost}
+          supportsAss={capabilities.supportsAss}
+        />
+      )}
+
+      <PlayerControlCenter
+        open={panel === "controls"}
+        speed={speed}
+        fitMode={fitMode}
+        glassIntensity={adaptiveGlass.intensity}
+        glassSample={adaptiveGlass.samples.panel}
+        playing={isPlaying}
+        lowCost={adaptiveGlass.lowCost}
+        playbackEngine={playerPrefs.playbackEngine}
+        videoQuality={playerPrefs.videoQuality}
+        mpvAvailable={mpvAvailable}
+        audioTracks={audioTracks}
+        onClose={() => setPanel(null)}
+        onOpenFile={() => void handleOpenFile()}
+        onSpeed={temporaryBoost.setUserSpeed}
+        onFitMode={setFitMode}
+        onGlassIntensity={(value) => updatePlayerPrefs({ glassIntensity: value })}
+        onPlaybackEngine={(value) => void changePlaybackEngine(value)}
+        onVideoQuality={(value) => void changeVideoQuality(value)}
+        onAudioTrack={(id) => void actions.selectAudioTrack(id)}
+      />
+
+      <FloatingControls
+        fullscreen={effectiveFullscreen}
+        onPlay={commandService.playPause}
+        onSeekRelative={commandService.seekBy}
+        onSeekTo={commandService.seekTo}
+        onVolume={(v) => void actions.setVolume(v)}
+        onMute={() => void actions.setMuted(!muted)}
+        onFullscreen={() => void toggleFullscreen()}
+        glassSample={adaptiveGlass.samples.bottom}
+        glassIntensity={adaptiveGlass.intensity}
+        playing={isPlaying}
+        lowCost={adaptiveGlass.lowCost}
+      />
+      </PlayerChrome>
+    </main>
+  );
+}

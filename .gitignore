@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.bootstrap-prototype/
+src-tauri/target/
+*.log
+.playwright-cli/
+.workbuddy/
+artifacts/
+output/
+release/
+src-tauri/binaries/*.exe
+src-tauri/2

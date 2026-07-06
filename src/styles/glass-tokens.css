@@ -1,0 +1,10 @@
+:root {
+  --lumi-glass-rgb: 56 64 78;
+  --lumi-glass-blur: 3px;
+  --lumi-glass-saturation: 1.32;
+  --lumi-glass-opacity: 0.032;
+  --lumi-glass-radius: 22px;
+  --lumi-glass-hairline: rgba(255, 255, 255, 0.42);
+  --lumi-glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.11);
+  --lumi-glass-highlight: rgba(255, 255, 255, 0.55);
+}

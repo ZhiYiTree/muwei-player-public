@@ -1,0 +1,50 @@
+.lumi-glass {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--text-primary);
+  border: 0;
+  border-radius: var(--lumi-glass-radius);
+  background: rgb(255 255 255 / var(--lumi-glass-opacity));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .11), inset 0 0 0 .5px rgba(255, 255, 255, .3);
+}
+.lumi-glass__filter { position: absolute; pointer-events: none; }
+.lumi-glass__warp, .lumi-glass__tint, .lumi-glass__specular { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.lumi-glass__warp {
+  z-index: 0;
+  background: rgba(255, 255, 255, .006);
+  backdrop-filter: blur(var(--lumi-glass-blur)) saturate(var(--lumi-glass-saturation));
+}
+.lumi-glass__tint {
+  z-index: 1;
+  background: rgb(var(--lumi-glass-rgb) / .012);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .07);
+}
+.lumi-glass__specular {
+  z-index: 2;
+  padding: 1px;
+  background: linear-gradient(118deg, rgba(255,255,255,.72) 0%, rgba(255,255,255,.1) 18%, transparent 40%, transparent 72%, rgba(255,255,255,.24) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: .58;
+}
+.lumi-glass__content { position: relative; z-index: 3; width: 100%; height: 100%; opacity: 1; filter: none; mix-blend-mode: normal; }
+.lumi-glass--popover { background: rgba(255, 255, 255, .042); box-shadow: 0 22px 58px rgba(0,0,0,.14), inset 0 0 0 .5px rgba(255,255,255,.34); }
+.lumi-glass--popover .lumi-glass__tint { background: rgb(var(--lumi-glass-rgb) / .018); }
+.lumi-glass--tile { box-shadow: 0 7px 22px rgba(0,0,0,.09), inset 0 0 0 .5px rgba(255,255,255,.24); }
+.lumi-glass--hud { box-shadow: 0 9px 27px rgba(0,0,0,.1), inset 0 0 0 .5px rgba(255,255,255,.34); }
+.lumi-glass[data-glass-cost="low"] { background: rgba(255,255,255,.026); box-shadow: 0 8px 24px rgba(0,0,0,.09), inset 0 0 0 .5px rgba(255,255,255,.3); }
+.lumi-glass[data-glass-cost="low"] .lumi-glass__warp { filter: none !important; backdrop-filter: blur(1.5px) saturate(1.08); }
+.lumi-glass[data-glass-cost="low"] .lumi-glass__tint { background: rgba(255,255,255,.008); }
+.lumi-glass.is-interactive { transition: box-shadow 180ms var(--ease-apple), background-color 180ms ease; }
+.lumi-glass.is-interactive:hover { background-color: rgba(255,255,255,.06); box-shadow: 0 11px 32px rgba(0,0,0,.12), inset 0 0 0 .5px rgba(255,255,255,.46); }
+.lumi-glass-button { position: relative; display: inline-grid; place-items: center; color: inherit; background: transparent; border: 0; border-radius: 14px; transition: transform 130ms var(--ease-apple), color 150ms ease, background-color 150ms ease; }
+.lumi-glass-button::after { content: ""; position: absolute; inset: 3px; z-index: -1; border-radius: inherit; opacity: 0; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3), 0 2px 8px rgba(0,0,0,.06); transition: opacity 140ms ease; }
+.lumi-glass-button:hover::after, .lumi-glass-button.is-active::after { opacity: 1; }
+.lumi-glass-button:active { transform: scale(.975); }
+.lumi-glass-button.is-active { color: #fff; }
+.lumi-glass-button:disabled, .lumi-glass-button[aria-disabled="true"] { opacity: .34; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .lumi-glass, .lumi-glass-button { animation: none !important; transition-duration: .01ms !important; }
+}
