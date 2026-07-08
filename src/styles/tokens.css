@@ -33,6 +33,13 @@
   --motion-normal: 180ms;
   --motion-slow: 260ms;
   --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-fluid-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-fluid-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-direct: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Spring easings with visible bounce overshoot — generated from spring(mass:1, stiffness:180, damping:14) */
+  --ease-spring-bouncy: linear(0, 0.004, 0.016, 0.035, 0.063 9.1%, 0.141, 0.25, 0.391, 0.562, 0.758, 0.952 36.4%, 1.07 42%, 1.139 47.5%, 1.167 50.8%, 1.164 53.7%, 1.139 56.7%, 1.107, 1.067 63.2%, 0.993 70%, 0.967 74.4%, 0.968 78.8%, 0.984 84.6%, 1 90.5%, 1.006, 1);
+  /* Gentle spring for surface transitions — less bounce */
+  --ease-spring-gentle: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1);
   --shadow-soft: 0 18px 56px rgba(0, 0, 0, 0.34);
   --shadow-card: 0 14px 38px rgba(0, 0, 0, 0.25);
   --frame-tint: 60 45 30;

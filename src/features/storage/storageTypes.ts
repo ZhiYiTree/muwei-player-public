@@ -55,6 +55,9 @@ export interface PlayerPreferences {
   glassIntensity: GlassIntensity;
   playbackEngine: PlaybackEnginePreference;
   videoQuality: VideoQualityProfile;
+  alwaysOnTop: boolean;
+  continuousPlayback: boolean;
+  volumeBoostConsent: boolean;
   compatibilityNoticeSeen: boolean;
   autoSafeNoticeSeen: boolean;
 }
@@ -86,6 +89,9 @@ export const DEFAULT_PLAYER_PREFS: PlayerPreferences = {
   glassIntensity: "balanced",
   playbackEngine: "auto",
   videoQuality: "balanced",
+  alwaysOnTop: false,
+  continuousPlayback: false,
+  volumeBoostConsent: false,
   compatibilityNoticeSeen: false,
   autoSafeNoticeSeen: false,
 };

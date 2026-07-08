@@ -9,6 +9,7 @@ export interface EngineCapabilities {
   supportsAudioTracks: boolean;
   supportsVideoHost: boolean;
   supportsFrameTintSampling: boolean;
+  supportsVolumeBoost: boolean;
 }
 
 export const HTML5_CAPABILITIES: EngineCapabilities = {
@@ -20,6 +21,7 @@ export const HTML5_CAPABILITIES: EngineCapabilities = {
   supportsAudioTracks: false,
   supportsVideoHost: false,
   supportsFrameTintSampling: true,
+  supportsVolumeBoost: false,
 };
 
 export const MPV_CAPABILITIES: EngineCapabilities = {
@@ -31,6 +33,7 @@ export const MPV_CAPABILITIES: EngineCapabilities = {
   supportsAudioTracks: true,
   supportsVideoHost: true,
   supportsFrameTintSampling: false,
+  supportsVolumeBoost: true,
 };
 
 export function capabilitiesForEngine(engine: PlaybackEngineKind): EngineCapabilities {

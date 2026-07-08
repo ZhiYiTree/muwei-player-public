@@ -7,11 +7,11 @@ use tauri::{Manager, WebviewWindow};
 use tauri_plugin_fs::FsExt;
 use tokio::sync::oneshot;
 use windows_sys::Win32::UI::Controls::Dialogs::{
-    CommDlgExtendedError, GetOpenFileNameW, OPENFILENAMEW, OFN_ENABLESIZING, OFN_EXPLORER,
-    OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+    CommDlgExtendedError, GetOpenFileNameW, OFN_ENABLESIZING, OFN_EXPLORER, OFN_FILEMUSTEXIST,
+    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 
-const VIDEO_FILTER: &str = "视频文件\0*.mp4;*.webm;*.mov;*.m4v;*.mkv;*.avi;*.wmv;*.flv;*.ts\0所有文件\0*.*\0";
+const VIDEO_FILTER: &str = "视频文件\0*.mp4;*.webm;*.mov;*.m4v;*.mkv;*.avi;*.wmv;*.flv;*.ts;*.m2ts;*.mts;*.m2v;*.vob;*.mpls;*.hevc;*.h265\0所有文件\0*.*\0";
 const SUBTITLE_FILTER: &str = "字幕文件\0*.srt;*.ass;*.ssa;*.vtt\0所有文件\0*.*\0";
 
 fn wide(value: &str) -> Vec<u16> {
@@ -47,11 +47,18 @@ fn pick_on_main_thread(owner: isize, title: &str, filter: &str) -> Result<Option
             Err(format!("无法打开文件选择器（错误 {error}）"))
         };
     }
-    let end = path.iter().position(|value| *value == 0).unwrap_or(path.len());
+    let end = path
+        .iter()
+        .position(|value| *value == 0)
+        .unwrap_or(path.len());
     Ok(Some(PathBuf::from(String::from_utf16_lossy(&path[..end]))))
 }
 
-async fn pick(window: WebviewWindow, title: &'static str, filter: &'static str) -> Result<Option<String>, String> {
+async fn pick(
+    window: WebviewWindow,
+    title: &'static str,
+    filter: &'static str,
+) -> Result<Option<String>, String> {
     let owner = window.hwnd().map_err(|_| "无法获取 Lumi 主窗口句柄")?.0 as isize;
     let (sender, receiver) = oneshot::channel();
     window

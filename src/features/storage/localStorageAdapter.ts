@@ -99,15 +99,18 @@ function sanitizePlayerPreferences(value: unknown): PlayerPreferences {
   const prefs = objectOrEmpty(value);
   const panels = ["subtitles", "info"];
   return {
-    volume: Math.max(0, Math.min(100, finite(prefs.volume, DEFAULT_PLAYER_PREFS.volume))),
+    volume: Math.max(0, Math.min(130, finite(prefs.volume, DEFAULT_PLAYER_PREFS.volume))),
     muted: typeof prefs.muted === "boolean" ? prefs.muted : DEFAULT_PLAYER_PREFS.muted,
-    speed: Math.max(0.25, Math.min(4, finite(prefs.speed, DEFAULT_PLAYER_PREFS.speed))),
+    speed: Math.max(0.5, Math.min(5, finite(prefs.speed, DEFAULT_PLAYER_PREFS.speed))),
     lastPanel: panels.includes(String(prefs.lastPanel)) ? prefs.lastPanel as PlayerPreferences["lastPanel"] : null,
     controlsAutoHide: typeof prefs.controlsAutoHide === "boolean" ? prefs.controlsAutoHide : DEFAULT_PLAYER_PREFS.controlsAutoHide,
     videoFitMode: ["fit", "fill", "original"].includes(String(prefs.videoFitMode)) ? prefs.videoFitMode as PlayerPreferences["videoFitMode"] : DEFAULT_PLAYER_PREFS.videoFitMode,
     glassIntensity: ["low", "balanced", "strong"].includes(String(prefs.glassIntensity)) ? prefs.glassIntensity as PlayerPreferences["glassIntensity"] : DEFAULT_PLAYER_PREFS.glassIntensity,
     playbackEngine: prefs.playbackEngine === "mpv" || prefs.playbackEngine === "compatibility" ? "compatibility" : "auto",
     videoQuality: ["balanced", "quality", "power-saving"].includes(String(prefs.videoQuality)) ? prefs.videoQuality as PlayerPreferences["videoQuality"] : DEFAULT_PLAYER_PREFS.videoQuality,
+    alwaysOnTop: typeof prefs.alwaysOnTop === "boolean" ? prefs.alwaysOnTop : DEFAULT_PLAYER_PREFS.alwaysOnTop,
+    continuousPlayback: typeof prefs.continuousPlayback === "boolean" ? prefs.continuousPlayback : DEFAULT_PLAYER_PREFS.continuousPlayback,
+    volumeBoostConsent: typeof prefs.volumeBoostConsent === "boolean" ? prefs.volumeBoostConsent : DEFAULT_PLAYER_PREFS.volumeBoostConsent,
     compatibilityNoticeSeen: typeof prefs.compatibilityNoticeSeen === "boolean" ? prefs.compatibilityNoticeSeen : DEFAULT_PLAYER_PREFS.compatibilityNoticeSeen,
     autoSafeNoticeSeen: typeof prefs.autoSafeNoticeSeen === "boolean" ? prefs.autoSafeNoticeSeen : DEFAULT_PLAYER_PREFS.autoSafeNoticeSeen,
   };

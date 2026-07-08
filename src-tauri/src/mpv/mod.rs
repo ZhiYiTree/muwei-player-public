@@ -109,28 +109,85 @@ fn ipc_pipe_name() -> String {
 }
 
 fn quality_args(profile: &str) -> Result<Vec<&'static str>, String> {
+    let color_managed = vec![
+        "--target-colorspace-hint=yes",
+        "--target-colorspace-hint-mode=target",
+        "--target-peak=auto",
+        "--tone-mapping=bt.2446a",
+        "--hdr-compute-peak=yes",
+        "--gamut-mapping-mode=perceptual",
+        "--video-output-levels=auto",
+        "--dither-depth=auto",
+    ];
+    let mut args = color_managed;
     match profile {
-        "balanced" => Ok(vec!["--hwdec=auto-safe", "--vo=gpu-next"]),
-        "quality" => Ok(vec![
+        "balanced" => {
+            args.extend([
+                "--hwdec=auto-safe",
+                "--vo=gpu-next",
+                "--scale=ewa_lanczossharp",
+                "--cscale=ewa_lanczossoft",
+                "--dscale=mitchell",
+                "--deband=yes",
+                "--deband-iterations=2",
+                "--deband-threshold=36",
+                "--deband-range=20",
+            ]);
+            Ok(args)
+        }
+        "quality" => {
+            args.extend([
+                "--hwdec=auto-safe",
+                "--vo=gpu-next",
+                "--scale=ewa_lanczos4sharpest",
+                "--cscale=ewa_lanczossoft",
+                "--dscale=mitchell",
+                "--deband=yes",
+                "--deband-iterations=2",
+                "--deband-threshold=32",
+                "--deband-range=24",
+            ]);
+            Ok(args)
+        }
+        "power-saving" => {
+            args.extend([
+                "--profile=fast",
+                "--hwdec=auto-safe",
+                "--vo=gpu-next",
+                "--scale=bilinear",
+                "--cscale=bilinear",
+                "--dscale=bilinear",
+                "--deband=no",
+            ]);
+            Ok(args)
+        }
+        // Diagnostic-only profiles. They are not exposed in the product UI.
+        "compatibility" => Ok(vec![
+            "--target-colorspace-hint=yes",
+            "--target-peak=auto",
+            "--tone-mapping=bt.2446a",
+            "--hdr-compute-peak=yes",
+            "--gamut-mapping-mode=perceptual",
+            "--video-output-levels=auto",
+            "--dither-depth=auto",
             "--hwdec=auto-safe",
-            "--vo=gpu-next",
+            "--vo=gpu",
             "--scale=ewa_lanczossharp",
             "--cscale=ewa_lanczossoft",
             "--dscale=mitchell",
             "--deband=yes",
         ]),
-        "power-saving" => Ok(vec![
-            "--profile=fast",
-            "--hwdec=auto-safe",
+        "software" => Ok(vec![
+            "--target-colorspace-hint=yes",
+            "--target-peak=auto",
+            "--tone-mapping=bt.2446a",
+            "--hdr-compute-peak=yes",
+            "--gamut-mapping-mode=perceptual",
+            "--video-output-levels=auto",
+            "--dither-depth=auto",
+            "--hwdec=no",
             "--vo=gpu-next",
-            "--scale=bilinear",
-            "--cscale=bilinear",
-            "--dscale=bilinear",
-            "--deband=no",
         ]),
-        // Diagnostic-only profiles. They are not exposed in the product UI.
-        "compatibility" => Ok(vec!["--hwdec=auto-safe", "--vo=gpu"]),
-        "software" => Ok(vec!["--hwdec=no", "--vo=gpu-next"]),
         _ => Err("未知画质模式".into()),
     }
 }
@@ -155,10 +212,10 @@ fn validate_command(command: &[Value]) -> Result<(), String> {
                 "pause" | "mute" | "sub-visibility" => command[2].is_boolean(),
                 "volume" => command[2]
                     .as_f64()
-                    .is_some_and(|value| (0.0..=100.0).contains(&value)),
+                    .is_some_and(|value| (0.0..=130.0).contains(&value)),
                 "speed" => command[2]
                     .as_f64()
-                    .is_some_and(|value| (0.25..=4.0).contains(&value)),
+                    .is_some_and(|value| (0.5..=5.0).contains(&value)),
                 "panscan" => command[2]
                     .as_f64()
                     .is_some_and(|value| (0.0..=1.0).contains(&value)),
@@ -171,10 +228,12 @@ fn validate_command(command: &[Value]) -> Result<(), String> {
                 "sub-codepage" => command[2]
                     .as_str()
                     .is_some_and(|value| ["auto", "utf-8", "cp936", "big5"].contains(&value)),
-                "sid" => command[2].as_str() == Some("no")
-                    || command[2]
-                        .as_i64()
-                        .is_some_and(|value| (0..=10_000).contains(&value)),
+                "sid" => {
+                    command[2].as_str() == Some("no")
+                        || command[2]
+                            .as_i64()
+                            .is_some_and(|value| (0..=10_000).contains(&value))
+                }
                 "aid" => command[2]
                     .as_i64()
                     .is_some_and(|value| (0..=10_000).contains(&value)),
@@ -240,6 +299,28 @@ fn valid_subtitle_color(value: &str) -> bool {
             .all(|character| character.is_ascii_hexdigit())
 }
 
+fn safe_poster_name(media_id: &str) -> String {
+    let mut value: String = media_id
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '_'
+            }
+        })
+        .take(96)
+        .collect();
+    if value.is_empty() {
+        value = "poster".into();
+    }
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    format!("{value}_{timestamp}.jpg")
+}
+
 async fn connect_pipe(pipe: &str) -> Result<NamedPipeClient, String> {
     for _ in 0..100 {
         match ClientOptions::new().open(pipe) {
@@ -247,7 +328,7 @@ async fn connect_pipe(pipe: &str) -> Result<NamedPipeClient, String> {
             Err(_) => sleep(Duration::from_millis(50)).await,
         }
     }
-    Err("无法连接高兼容播放内核".into())
+    Err("无法连接兼容播放".into())
 }
 
 async fn send_json(writer: &PipeWriter, payload: Value) -> Result<(), String> {
@@ -258,7 +339,7 @@ async fn send_json(writer: &PipeWriter, payload: Value) -> Result<(), String> {
         .await
         .write_all(&bytes)
         .await
-        .map_err(|_| "高兼容播放内核连接已断开".into())
+        .map_err(|_| "兼容播放连接已断开".into())
 }
 
 async fn observe_properties(writer: &PipeWriter) -> Result<(), String> {
@@ -373,7 +454,7 @@ fn position_window(app: &AppHandle, hwnd: isize) -> Result<(), String> {
     };
     (ok != 0)
         .then_some(())
-        .ok_or_else(|| "无法定位高兼容播放窗口".into())
+        .ok_or_else(|| "无法定位兼容播放窗口".into())
 }
 
 async fn locate_and_position_window(app: AppHandle, pid: u32, cache: Arc<AtomicIsize>) {
@@ -389,7 +470,7 @@ async fn locate_and_position_window(app: AppHandle, pid: u32, cache: Arc<AtomicI
         }
         sleep(Duration::from_millis(50)).await;
     }
-    let _ = app.emit("mpv-window-error", "未找到高兼容播放窗口");
+    let _ = app.emit("mpv-window-error", "未找到兼容播放窗口");
 }
 
 fn forward_events(
@@ -427,11 +508,7 @@ fn forward_events(
         }
         let _ = app.emit("mpv-event", json!({ "event": "ipc-closed" }));
         if !expected_stop.load(Ordering::Acquire) {
-            emit_state(
-                &app,
-                ProcessState::Error,
-                Some("高兼容播放内核连接意外断开"),
-            );
+            emit_state(&app, ProcessState::Error, Some("兼容播放连接意外断开"));
         }
     });
 }
@@ -451,20 +528,16 @@ fn monitor_process(
                         emit_state(&app, ProcessState::Exited, None);
                     } else {
                         let message = if payload.code == Some(0) {
-                            "高兼容播放窗口已关闭"
+                            "兼容播放窗口已关闭"
                         } else {
-                            "高兼容播放内核异常退出"
+                            "兼容播放意外退出"
                         };
                         emit_state(&app, ProcessState::Error, Some(message));
                     }
                     break;
                 }
                 CommandEvent::Error(_) if !expected_stop.load(Ordering::Acquire) => {
-                    emit_state(
-                        &app,
-                        ProcessState::Error,
-                        Some("高兼容播放内核发生进程错误"),
-                    );
+                    emit_state(&app, ProcessState::Error, Some("兼容播放发生进程错误"));
                 }
                 _ => {}
             }
@@ -493,7 +566,7 @@ async fn stop_session(app: &AppHandle, mut session: MpvSession) {
     emit_state(
         app,
         ProcessState::Exited,
-        Some("播放内核未及时退出，已强制结束"),
+        Some("播放进程未及时退出，已强制结束"),
     );
 }
 
@@ -516,7 +589,8 @@ pub async fn start_mpv(
         || !has_extension(
             path,
             &[
-                "mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "ts",
+                "mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "ts", "m2ts", "mts",
+                "m2v", "vob", "mpls", "hevc", "h265",
             ],
         )
     {
@@ -562,10 +636,10 @@ pub async fn start_mpv(
     let (process_events, child) = app
         .shell()
         .sidecar("mpv")
-        .map_err(|_| "高兼容播放内核未正确安装")?
+        .map_err(|_| "兼容播放组件未正确安装")?
         .args(args)
         .spawn()
-        .map_err(|_| "无法启动高兼容播放内核")?;
+        .map_err(|_| "无法启动兼容播放")?;
     let pid = child.pid();
     let expected_stop = Arc::new(AtomicBool::new(false));
     let exited = Arc::new(AtomicBool::new(false));
@@ -597,7 +671,7 @@ pub async fn start_mpv(
         expected_stop.clone(),
         embedded_hwnd.is_some(),
     );
-    *state.0.lock().map_err(|_| "播放内核状态不可用")? = Some(MpvSession {
+    *state.0.lock().map_err(|_| "播放状态不可用")? = Some(MpvSession {
         child: Some(child),
         writer: writer.clone(),
         pid,
@@ -642,11 +716,50 @@ pub async fn mpv_command(
     let writer = state
         .0
         .lock()
-        .map_err(|_| "播放内核状态不可用")?
+        .map_err(|_| "播放状态不可用")?
         .as_ref()
         .map(|session| session.writer.clone())
-        .ok_or("高兼容播放内核尚未启动")?;
+        .ok_or("兼容播放尚未启动")?;
     send_json(&writer, json!({ "command": command })).await
+}
+
+#[tauri::command]
+pub async fn mpv_capture_poster(
+    app: AppHandle,
+    state: tauri::State<'_, MpvState>,
+    media_id: String,
+) -> Result<Vec<u8>, String> {
+    let mut path = app
+        .path()
+        .app_cache_dir()
+        .map_err(|_| "无法访问应用缓存目录")?;
+    path.push("posters");
+    std::fs::create_dir_all(&path).map_err(|_| "无法创建封面缓存目录")?;
+    path.push(safe_poster_name(&media_id));
+    let output = path.to_string_lossy().to_string();
+    let writer = state
+        .0
+        .lock()
+        .map_err(|_| "播放状态不可用")?
+        .as_ref()
+        .map(|session| session.writer.clone())
+        .ok_or("兼容播放尚未启动")?;
+    send_json(
+        &writer,
+        json!({ "command": ["screenshot-to-file", output, "video"] }),
+    )
+    .await?;
+    for _ in 0..20 {
+        if path.is_file() {
+            let bytes = std::fs::read(&path).map_err(|_| "无法读取播放封面截图")?;
+            let _ = std::fs::remove_file(&path);
+            if !bytes.is_empty() {
+                return Ok(bytes);
+            }
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("播放封面截图超时".into())
 }
 
 #[tauri::command]
@@ -660,10 +773,10 @@ pub async fn set_mpv_presentation_mode(
     let writer = state
         .0
         .lock()
-        .map_err(|_| "播放内核状态不可用")?
+        .map_err(|_| "播放状态不可用")?
         .as_ref()
         .map(|session| session.writer.clone())
-        .ok_or("高兼容播放内核尚未启动")?;
+        .ok_or("兼容播放尚未启动")?;
     for command in [
         json!(["apply-profile", "fast"]),
         json!(["set_property", "scale", "bilinear"]),

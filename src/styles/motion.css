@@ -1,2 +1,24 @@
-@keyframes panel-in { from { opacity: 0; transform: translateX(12px) scale(0.985); } to { opacity: 1; transform: translateX(0) scale(1); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px) scale(.994); } to { opacity: 1; transform: none; } }
+@keyframes panel-in { from { opacity: 0; transform: translateX(10px) scale(.975); } to { opacity: 1; transform: none; } }
+@keyframes selection-settle { 0% { transform: scale(.96); } 72% { transform: scale(1.015); } 100% { transform: scale(1); } }
+@keyframes lumi-screen-old { to { opacity: 0; transform: scale(.992); } }
+@keyframes lumi-screen-new { from { opacity: 0; transform: translateY(8px) scale(.992); } to { opacity: 1; transform: none; } }
+
+::view-transition-old(root) { animation: lumi-screen-old 150ms var(--ease-fluid-exit) both; }
+::view-transition-new(root) { animation: lumi-screen-new 260ms var(--ease-fluid-enter) both; }
+
+.control-center__modes button,
+.control-center__speeds button,
+.control-center__fit button,
+.subtitle-presets button,
+.segmented button { transition: color 140ms ease, background-color 180ms ease, box-shadow 220ms var(--ease-direct), transform 140ms var(--ease-direct); }
+.control-center__modes button.is-selected,
+.control-center__speeds button.is-selected,
+.control-center__fit button.is-selected,
+.subtitle-presets button.is-selected,
+.segmented button.is-selected { animation: selection-settle 230ms var(--ease-fluid-enter); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}

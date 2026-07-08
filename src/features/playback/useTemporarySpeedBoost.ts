@@ -38,6 +38,7 @@ export function useTemporarySpeedBoost({ commands }: Options) {
     if (suppressUntilKeyUp.current || pressed.current) return true;
     pressed.current = true;
     shiftKey.current = event.shiftKey;
+    commandsRef.current.seekBy(event.shiftKey ? 30 : 10);
     timer.current = window.setTimeout(() => {
       timer.current = null;
       if (!pressed.current || !commandsRef.current.beginTemporarySpeedBoost("ArrowRight")) return;
@@ -58,8 +59,6 @@ export function useTemporarySpeedBoost({ commands }: Options) {
       activeRef.current = false;
       setActive(false);
       commandsRef.current.endTemporarySpeedBoost("ArrowRight");
-    } else if (wasPressed) {
-      commandsRef.current.seekBy(shiftKey.current ? 30 : 5);
     }
     return true;
   }, [clearTimer]);

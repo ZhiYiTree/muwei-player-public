@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { PlaybackCommandService } from "./playbackCommandService";
 
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5];
 
 type TemporaryBoostControls = {
   onKeyDown: (event: KeyboardEvent) => boolean;
@@ -13,6 +13,7 @@ type Options = {
   commands: PlaybackCommandService;
   temporaryBoost: TemporaryBoostControls;
   volume: number;
+  volumeMax: number;
   muted: boolean;
   speed: number;
   fullscreen: boolean;
@@ -39,12 +40,18 @@ export function usePlaybackShortcuts(options: Options): void {
         event.preventDefault();
         return;
       }
-      if (event.code === "Space") { event.preventDefault(); options.commands.playPause(); }
-      if (event.key === "ArrowLeft") { event.preventDefault(); options.commands.seekBy(-(event.shiftKey ? 30 : 5)); }
-      if (event.key === "ArrowUp") options.setVolume(Math.min(100, options.volume + 5));
-      if (event.key === "ArrowDown") options.setVolume(Math.max(0, options.volume - 5));
-      if (event.key.toLowerCase() === "m") options.setMuted(!options.muted);
-      if (event.key.toLowerCase() === "f") options.toggleFullscreen();
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (!event.repeat) options.commands.playPause();
+      }
+      if (event.key === "ArrowLeft") { event.preventDefault(); options.commands.seekBy(-(event.shiftKey ? 30 : 10)); }
+      if (event.key === "ArrowUp") { event.preventDefault(); options.setVolume(Math.min(options.volumeMax, options.volume + 5)); }
+      if (event.key === "ArrowDown") { event.preventDefault(); options.setVolume(Math.max(0, options.volume - 5)); }
+      if (event.key.toLowerCase() === "m") { event.preventDefault(); options.setMuted(!options.muted); }
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        if (!event.repeat) options.toggleFullscreen();
+      }
       if (event.key.toLowerCase() === "s") options.togglePanel("subtitles");
       if (event.key.toLowerCase() === "i") options.togglePanel("info");
       if (event.key === "[") options.temporaryBoost.setUserSpeed(SPEEDS[Math.max(0, SPEEDS.findIndex((value) => value >= options.speed) - 1)] ?? 0.75);

@@ -190,7 +190,7 @@ export class MpvProcessAdapter implements PlaybackAdapter {
       actions.setPlaying(true);
     } else if (event.state === "paused") actions.setPlaying(false);
     else if (event.state === "stopping" || event.state === "exited") actions.setPlaying(false);
-    else if (event.state === "error") actions.setError(event.message || "高兼容播放内核异常退出，请重新打开文件。");
+    else if (event.state === "error") actions.setError(event.message || "兼容播放遇到问题，请重新打开文件。");
   }
 
   private updateDiagnostic(name: string, data: unknown) {
@@ -342,7 +342,12 @@ export class MpvProcessAdapter implements PlaybackAdapter {
       actions.setPhase("playing");
       this.startDiagnosticSampling();
     }
-    else if (event.event === "end-file" && event.reason === "error") actions.setError("高兼容模式无法播放此文件，请检查文件是否完整。");
+    else if (event.event === "end-file" && event.reason === "error") actions.setError("这个视频没有成功打开，请检查文件是否完整。");
+    else if (event.event === "end-file") {
+      const duration = playbackStore.get().duration;
+      actions.setPlaying(false);
+      if (duration > 0) actions.setPosition(duration);
+    }
   }
 
   private normalizeTracks(rawTracks: unknown[]): PlaybackTrack[] {
@@ -368,7 +373,7 @@ export class MpvProcessAdapter implements PlaybackAdapter {
   async loadFile(file: LocalFileSource): Promise<void> {
     const path = nativePath(file);
     if (!path) {
-      actions.setError("高兼容模式需要在 Windows 桌面应用中打开本地文件。");
+      actions.setError("此视频需要在 Windows 安装版中打开。");
       return;
     }
     await this.ready;
@@ -432,7 +437,7 @@ export class MpvProcessAdapter implements PlaybackAdapter {
       });
       await this.applySubtitlePreferences();
     } catch (error) {
-      actions.setError(typeof error === "string" ? error : "无法启动高兼容播放模式。");
+      actions.setError(typeof error === "string" ? error : "无法启动兼容播放。");
     }
   }
 
@@ -441,9 +446,9 @@ export class MpvProcessAdapter implements PlaybackAdapter {
   async togglePlay() { await (playbackStore.get().isPlaying ? this.pause() : this.play()); }
   async seek(seconds: number) { await this.command(["seek", seconds, "relative"]); }
   async seekTo(position: number) { await this.command(["seek", Math.max(0, position), "absolute"]); }
-  async setVolume(volume: number) { await this.command(["set_property", "volume", Math.max(0, Math.min(100, volume))]); }
+  async setVolume(volume: number) { await this.command(["set_property", "volume", Math.max(0, Math.min(130, volume))]); }
   async setMuted(muted: boolean) { await this.command(["set_property", "mute", muted]); }
-  async setSpeed(speed: number) { await this.command(["set_property", "speed", Math.max(0.25, Math.min(4, speed))]); }
+  async setSpeed(speed: number) { await this.command(["set_property", "speed", Math.max(0.5, Math.min(5, speed))]); }
   async setVideoFitMode(mode: VideoFitMode) {
     await this.command(["set_property", "video-zoom", 0]);
     await this.command(["set_property", "panscan", mode === "fill" ? 1 : 0]);

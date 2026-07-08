@@ -2,7 +2,24 @@
 // UI 只依赖这里的类型和 fs 单例，不直接写 <input file>。
 // 未来 Tauri fs 接管时只替换 fs 工厂，UI 不动。
 
-export const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".flv", ".ts"];
+export const VIDEO_EXTENSIONS = [
+  ".mp4",
+  ".webm",
+  ".mov",
+  ".m4v",
+  ".mkv",
+  ".avi",
+  ".wmv",
+  ".flv",
+  ".ts",
+  ".m2ts",
+  ".mts",
+  ".m2v",
+  ".vob",
+  ".mpls",
+  ".hevc",
+  ".h265",
+];
 export const SUBTITLE_EXTENSIONS = [".srt", ".ass", ".ssa", ".vtt"];
 
 export type FileType = "video" | "subtitle" | "unknown";

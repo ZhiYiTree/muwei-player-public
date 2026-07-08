@@ -41,9 +41,9 @@ export interface PlaybackState {
   isPaused: boolean;
   duration: number; // 秒
   position: number; // 秒
-  volume: number; // 0-100
+  volume: number; // 0-130; >100 requires explicit boost consent and engine support
   muted: boolean;
-  speed: number; // 0.25 - 4
+  speed: number; // 0.5 - 5
   hasVideo: boolean;
   hasAudio: boolean;
   subtitlePath: string | null;
@@ -100,7 +100,7 @@ export interface PlaybackAdapter {
 
 import { isVideoFile as _isVideo, isSubtitleFile as _isSub, getFileExtension as _ext } from "../filesystem/fileSystemTypes";
 
-export const VIDEO_EXTENSIONS = [".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".flv", ".wmv"];
+export const VIDEO_EXTENSIONS = [".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".m2ts", ".mts", ".m2v", ".vob", ".mpls", ".flv", ".wmv", ".hevc", ".h265"];
 export const SUBTITLE_EXTENSIONS = [".srt", ".ass", ".ssa", ".vtt"];
 
 // ponytail: 文件判断的真源在 filesystem/fileSystemTypes，这里 re-export 保持旧 import 不破。

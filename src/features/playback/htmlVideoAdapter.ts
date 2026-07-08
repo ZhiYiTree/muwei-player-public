@@ -63,10 +63,13 @@ export class HtmlVideoAdapter implements PlaybackAdapter {
   private onRate = () => actions.setSpeed(this.video.playbackRate);
   private onError = () => {
     const code = this.video.error?.code;
-    const msg = code === 4 ? "轻量模式无法解码此文件，可在控制中心切换到高兼容模式。" : "播放出错，请检查文件是否完整。";
+    const msg = code === 4 ? "此视频需要兼容播放，正在切换…" : "播放遇到问题，请检查文件是否完整。";
     actions.setError(msg);
   };
-  private onWaiting = () => actions.setPhase("loading");
+  private onWaiting = () => {
+    const state = playbackStore.get();
+    if (!state.duration || state.phase === "empty" || state.phase === "loading") actions.setPhase("loading");
+  };
   private onCanPlay = () => { if (playbackStore.get().phase === "loading") actions.setPhase("playing"); };
 
   async loadFile(file: LocalFileSource): Promise<void> {
@@ -128,9 +131,13 @@ export class HtmlVideoAdapter implements PlaybackAdapter {
     this.video.currentTime = Math.max(0, Math.min(this.video.duration || 0, position));
     actions.setPosition(this.video.currentTime);
   }
-  async setVolume(volume: number): Promise<void> { this.video.volume = Math.max(0, Math.min(1, volume / 100)); playbackStore.set({ volume }); }
+  async setVolume(volume: number): Promise<void> {
+    const safeVolume = Math.max(0, Math.min(100, volume));
+    this.video.volume = safeVolume / 100;
+    playbackStore.set({ volume: safeVolume });
+  }
   async setMuted(muted: boolean): Promise<void> { this.video.muted = muted; }
-  async setSpeed(speed: number): Promise<void> { this.video.playbackRate = speed; }
+  async setSpeed(speed: number): Promise<void> { this.video.playbackRate = Math.max(0.5, Math.min(5, speed)); }
   async setVideoFitMode(_mode: VideoFitMode): Promise<void> { /* CSS owns HTML video fitting. */ }
 
   async loadSubtitle(file: LocalFileSource): Promise<{ format: SubtitleFormat; name: string } | null> {

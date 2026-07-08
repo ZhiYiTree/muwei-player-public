@@ -32,6 +32,7 @@ export function usePlayback(videoRef: React.RefObject<HTMLVideoElement | null>, 
   const activeProfile = useRef<VideoQualityProfile | null>(null);
   const activeVideoHostHwnd = useRef<number | null>(null);
   const currentFile = useRef<LocalFileSource | null>(null);
+  const htmlDecodeFallbackSource = useRef<string | null>(null);
   const optionsRef = useRef(options);
   const [mpvAvailable, setMpvAvailable] = useState(false);
   const seekController = useRef<ReturnType<typeof createSeekController> | null>(null);
@@ -91,6 +92,37 @@ export function usePlayback(videoRef: React.RefObject<HTMLVideoElement | null>, 
     return adapter.current;
   }, [videoRef]);
 
+  useEffect(() => {
+    let disposed = false;
+    const unsubscribe = playbackStore.subscribe((state) => {
+      if (state.phase !== "error" || !state.error?.includes("兼容播放")) return;
+      const file = currentFile.current;
+      if (!file || file instanceof File) return;
+      if (engine.current !== "html5" || optionsRef.current.enginePreference !== "auto") return;
+      if (htmlDecodeFallbackSource.current === file.path) return;
+      htmlDecodeFallbackSource.current = file.path;
+
+      void (async () => {
+        const canUseMpv = mpvAvailable || await MpvProcessAdapter.available();
+        if (disposed || !canUseMpv || currentFile.current !== file) return;
+        if (!mpvAvailable) setMpvAvailable(true);
+        playbackStore.set({ phase: "loading", error: null, engine: "mpv" });
+        const instance = await switchAdapter("mpv", optionsRef.current.qualityProfile);
+        if (disposed || currentFile.current !== file) return;
+        await instance.loadFile(file);
+        await instance.setVolume(state.volume);
+        await instance.setMuted(state.muted);
+        await instance.setSpeed(state.speed);
+        await instance.setVideoFitMode(optionsRef.current.videoFitMode);
+        if (state.position > 0) await instance.seekTo(state.position);
+      })().catch(() => undefined);
+    });
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [mpvAvailable, switchAdapter]);
+
   const loadFile = useCallback(async (
     file: LocalFileSource,
     preference = optionsRef.current.enginePreference,
@@ -99,6 +131,7 @@ export function usePlayback(videoRef: React.RefObject<HTMLVideoElement | null>, 
     if (!videoRef.current) return;
     seekController.current?.cancel();
     currentFile.current = file;
+    htmlDecodeFallbackSource.current = null;
     playerSessionStore.setSource(file);
     playerSessionStore.setPresentationMode(profile === "power-saving" ? "safe" : profile === "quality" ? "quality" : "balanced");
     let target = choosePlaybackEngine(file, preference, videoRef.current);
@@ -123,7 +156,7 @@ export function usePlayback(videoRef: React.RefObject<HTMLVideoElement | null>, 
     }
     if (target === "mpv" && !canUseMpv) {
       if (preference === "compatibility") {
-        storeActions.setError("当前环境暂不支持高兼容模式，请使用安装版 Lumi Player。");
+        storeActions.setError("此视频需要兼容播放，请使用完整安装版 Lumi Player。");
         return;
       }
       target = "html5";

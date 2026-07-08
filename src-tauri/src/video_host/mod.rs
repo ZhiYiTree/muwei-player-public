@@ -11,8 +11,8 @@ use windows_sys::{
         Foundation::HWND,
         UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, IsWindow, SetWindowPos, ShowWindow, HMENU, HWND_TOP,
-            SWP_NOACTIVATE, SWP_NOOWNERZORDER, SW_HIDE, SW_SHOWNA, WS_CHILD,
-            WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+            SWP_NOACTIVATE, SWP_NOOWNERZORDER, SW_HIDE, SW_SHOWNA, WS_CHILD, WS_CLIPCHILDREN,
+            WS_CLIPSIBLINGS,
         },
     },
 };

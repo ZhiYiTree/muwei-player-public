@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
+import { AppErrorBoundary } from "./app/AppErrorBoundary";
 import { getRuntimeDiagnostics } from "./features/diagnostics/runtimeDiagnostics";
 import "./styles/tokens.css";
 import "./styles/glass-tokens.css";
@@ -10,4 +11,8 @@ import "./styles/glass-motion.css";
 
 Object.defineProperty(window, "__lumiDiagnostics", { value: getRuntimeDiagnostics, configurable: false });
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <AppErrorBoundary>
+    <App />
+  </AppErrorBoundary>,
+);

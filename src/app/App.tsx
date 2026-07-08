@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { UploadCloud } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Home } from "../components/library/Home";
@@ -18,6 +18,20 @@ import { findBestSubtitleForVideo } from "../features/subtitles/subtitleMatcher"
 import { storage } from "../features/storage/localStorageAdapter";
 import type { RecentMediaItem } from "../features/storage/storageTypes";
 
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (update: () => void) => unknown;
+};
+
+function transitionScreen(update: () => void) {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const startViewTransition = (document as ViewTransitionDocument).startViewTransition;
+  if (reduceMotion || !startViewTransition) {
+    update();
+    return;
+  }
+  startViewTransition.call(document, update);
+}
+
 export function App() {
   const [screen, setScreen] = useState<"home" | "player">("home");
   const [pendingFile, setPendingFile] = useState<LocalFileSource | null>(null);
@@ -26,9 +40,11 @@ export function App() {
   const [dragActive, setDragActive] = useState(false);
 
   const goPlayer = (file: LocalFileSource | null, subtitle?: LocalFileSource | null) => {
-    setPendingFile(file);
-    setPendingSubtitle(subtitle ?? null);
-    setScreen("player");
+    transitionScreen(() => {
+      setPendingFile(file);
+      setPendingSubtitle(subtitle ?? null);
+      setScreen("player");
+    });
   };
 
   const onFile = (file?: LocalFileSource | null) => {
@@ -92,6 +108,17 @@ export function App() {
     return () => dispose?.();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!isTauri() || !fs.inspectPath) return;
+    void (async () => {
+      const paths = await invoke<string[]>("startup_media_paths").catch(() => []);
+      if (paths.length === 0 || !fs.inspectPath) return;
+      const picked = (await Promise.all(paths.map((path) => fs.inspectPath!(path))))
+        .filter((item): item is PickedLocalFile => Boolean(item));
+      if (picked.length > 0) openPickedFiles(picked);
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onResumeRecent = async (item: RecentMediaItem) => {
     if (item.filePath && fs.openVideoPath) {
       const picked = await fs.openVideoPath(item.filePath);
@@ -153,10 +180,12 @@ export function App() {
           resumeHint={resumeHint}
           onOpenFile={(file) => goPlayer(file)}
           onBack={() => {
-            setPendingFile(null);
-            setPendingSubtitle(null);
-            setResumeHint(null);
-            setScreen("home");
+            transitionScreen(() => {
+              setPendingFile(null);
+              setPendingSubtitle(null);
+              setResumeHint(null);
+              setScreen("home");
+            });
           }}
         />
       )}
