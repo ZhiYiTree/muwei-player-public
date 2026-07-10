@@ -1,8 +1,9 @@
-import { ArrowLeft, Captions, Info, PictureInPicture2, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, Captions, Info, PictureInPicture2, SlidersHorizontal, Volume2, VolumeX, Maximize2, Minimize2, ChevronLeft, ChevronRight, ListVideo } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
+import type { PlaybackCommandService } from "../../features/playback/playbackCommandService";
 import { useAdaptiveGlass } from "../../features/glass/useAdaptiveGlass";
 import { usePictureInPicture } from "../../features/playback/usePictureInPicture";
 import { formatTime, isSubtitleFile, isVideoFile, type PlaybackEnginePreference, type VideoQualityProfile } from "../../features/playback/playbackTypes";
@@ -13,10 +14,11 @@ import { useTrackpadGestures } from "../../features/playback/useTrackpadGestures
 import { usePlayerSessionSelector } from "../../features/playerSession/usePlayerSession";
 import { playerSessionStore } from "../../features/playerSession/playerSessionStore";
 import { playbackStore } from "../../features/playback/playbackStore";
+import { assetStorage } from "../../features/assets/indexedDbAssetStorage";
 import { SidePanel, type PanelKind } from "../panels/SidePanel";
 import { IconButton } from "../ui/IconButton";
 import { LumiLineIcon } from "../ui/LumiLineIcon";
-import { LumiGlassButton, LumiGlassSurface } from "../glass";
+import { LumiGlassButton, LumiGlassSurface, LumiLiquidGlassGroup } from "../glass";
 import { FloatingControls } from "./FloatingControls";
 import { PlayerControlCenter } from "./PlayerControlCenter";
 import { PlayerChrome } from "./PlayerChrome";
@@ -39,6 +41,22 @@ type Props = {
   onBack: () => void;
 };
 
+function getGestureIcon(kind: string | null, text: string) {
+  if (kind === "seek") {
+    if (text.includes("后退")) return <ChevronLeft size={15} />;
+    return <ChevronRight size={15} />;
+  }
+  if (kind === "volume") {
+    if (text.includes("0%") || text.includes("静音")) return <VolumeX size={15} />;
+    return <Volume2 size={15} />;
+  }
+  if (kind === "fullscreen") {
+    if (text.includes("进入")) return <Maximize2 size={15} />;
+    return <Minimize2 size={15} />;
+  }
+  return null;
+}
+
 const SAVE_INTERVAL_MS = 5000;
 export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, onBack }: Props) {
   const playerRef = useRef<HTMLElement | null>(null);
@@ -55,6 +73,20 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
     videoHostHwnd: videoHost.hwnd,
     videoFitMode: playerPrefs.videoFitMode,
   });
+
+  const showControlsRef = useRef<() => void>(() => {});
+  const showGestureFeedbackRef = useRef<(feedback: { text: string; kind?: string | null }) => void>(() => {});
+
+  const commandServiceWrapper = useMemo<PlaybackCommandService>(() => {
+    return {
+      ...commandService,
+      seekBy(seconds) {
+        commandService.seekBy(seconds);
+        showControlsRef.current?.();
+        showGestureFeedbackRef.current?.({ kind: "seek", text: `${seconds > 0 ? "前进" : "后退"} ${Math.abs(seconds)} 秒` });
+      }
+    };
+  }, [commandService]);
   const phase = usePlayerSessionSelector((state) => state.status);
   const title = usePlayerSessionSelector((state) => state.title);
   const duration = usePlayerSessionSelector((state) => state.duration);
@@ -68,13 +100,55 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
   const subtitleTracks = usePlayerSessionSelector((state) => state.subtitleTracks);
   const audioTracks = usePlayerSessionSelector((state) => state.audioTracks);
   const [panel, setPanel] = useState<PanelKind | "controls" | null>(null);
+  const [activePanelKind, setActivePanelKind] = useState<PanelKind>("subtitles");
+
+  const pendingPanelRef = useRef<PanelKind | "controls" | null>(null);
+  const panelTransitionTimeoutRef = useRef<number | undefined>(undefined);
+
+  const changePanel = useCallback((nextPanel: PanelKind | "controls" | null) => {
+    if (panelTransitionTimeoutRef.current) {
+      window.clearTimeout(panelTransitionTimeoutRef.current);
+      panelTransitionTimeoutRef.current = undefined;
+    }
+
+    if (panel && nextPanel && panel !== nextPanel) {
+      // Swapping panels: close the active one first, wait for exit animation (290ms), then open new one
+      pendingPanelRef.current = nextPanel;
+      setPanel(null);
+
+      panelTransitionTimeoutRef.current = window.setTimeout(() => {
+        setPanel(pendingPanelRef.current);
+        pendingPanelRef.current = null;
+        panelTransitionTimeoutRef.current = undefined;
+      }, 290);
+    } else {
+      pendingPanelRef.current = null;
+      setPanel(nextPanel);
+    }
+  }, [panel]);
+
+  useEffect(() => {
+    return () => {
+      if (panelTransitionTimeoutRef.current) {
+        window.clearTimeout(panelTransitionTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (panel === "subtitles" || panel === "info" || panel === "playlist") {
+      setActivePanelKind(panel);
+    }
+  }, [panel]);
+
   const [controlsVisible, setControlsVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [autoLoad, setAutoLoad] = useState(true);
   const [delay, setDelay] = useState(0);
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState(0);
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
-  const [gestureHud, setGestureHud] = useState<string | null>(null);
+  const [gestureHud, setGestureHud] = useState<{ text: string; kind: string | null } | null>(null);
+  const [gestureHudVisible, setGestureHudVisible] = useState(false);
   const [subtitleName, setSubtitleName] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const gestureTimer = useRef<number | undefined>(undefined);
@@ -87,7 +161,7 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
   const pipPosition = useRef(0);
   const restoredRef = useRef(false);
   const pictureInPicture = usePictureInPicture(videoRef);
-  const temporaryBoost = useTemporarySpeedBoost({ commands: commandService });
+  const temporaryBoost = useTemporarySpeedBoost({ commands: commandServiceWrapper });
 
   const subtitleSize = SIZE_CN[subPrefs.size];
   const subtitlePosition = POS_CN[subPrefs.position];
@@ -115,15 +189,18 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
     "--frame-tint-bright": brightTint,
     "--ambient-luminance": ambientSample.luminance,
   } as CSSProperties;
-  const chromeLowCost = true;
+  const chromeLowCost = adaptiveGlass.lowCost || capabilities.supportsVideoHost;
 
   const captureNativePoster = useCallback(async (mediaId: string, force = false) => {
     if (!force && capturedPosterMediaIds.current.has(mediaId)) return;
     if (playbackEngine !== "mpv") return;
-    capturedPosterMediaIds.current.add(mediaId);
+    if (!force) capturedPosterMediaIds.current.add(mediaId);
     const { captureMpvPoster } = await import("../../features/assets/mpvPosterCapture");
     const result = await captureMpvPoster(mediaId, { force });
-    if (!result) return;
+    if (!result) {
+      if (!force) capturedPosterMediaIds.current.delete(mediaId);
+      return;
+    }
     const existing = await mediaHistory.getAll();
     const prev = existing.find((item) => item.id === mediaId);
     if (!prev) return;
@@ -180,6 +257,7 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
       // 先查是否已有 posterKey/tint
       const existing = await mediaHistory.getAll();
       const prev = existing.find((x) => x.id === mediaId);
+      const hasPosterAsset = prev?.posterKey ? Boolean(await assetStorage.getPoster(mediaId)) : false;
       await mediaHistory.upsert({
         id: mediaId,
         title,
@@ -191,11 +269,11 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
         progress,
         lastPlayedAt: Date.now(),
         addedAt: prev?.addedAt ?? Date.now(),
-        posterKey: prev?.posterKey,
+        posterKey: hasPosterAsset ? prev?.posterKey : undefined,
         posterTint: prev?.posterTint,
       });
-      // 缩略图生成：已有则跳过，否则生成并回写 posterKey/posterTint
-      if (pendingFile instanceof File && !prev?.posterKey) {
+      // 缩略图生成：安装版兼容播放优先等真实播放帧；轻量播放仍用 hidden-video 截帧。
+      if (!hasPosterAsset && !(isTauri() && playbackEngine === "mpv")) {
         const { generatePoster } = await import("../../features/assets/thumbnailGenerator");
         const result = await generatePoster(pendingFile, mediaId);
         if (result) {
@@ -203,7 +281,7 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
             id: mediaId,
             title,
             fileName: pendingFile?.name || title,
-            fileSize: pendingFile.size,
+            fileSize: pendingFile instanceof File ? pendingFile.size : pendingFile?.size,
             duration,
             lastPosition: savedPos,
             progress,
@@ -242,10 +320,16 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
   useEffect(() => {
     const mediaId = loadedMediaId.current;
     if (!isTauri() || playbackEngine !== "mpv" || !mediaId || !duration || !isPlaying) return;
-    const timer = window.setTimeout(() => {
+    const firstTimer = window.setTimeout(() => {
       void captureNativePoster(mediaId);
-    }, 4200);
-    return () => window.clearTimeout(timer);
+    }, 1600);
+    const retryTimer = window.setTimeout(() => {
+      void captureNativePoster(mediaId);
+    }, 5200);
+    return () => {
+      window.clearTimeout(firstTimer);
+      window.clearTimeout(retryTimer);
+    };
   }, [captureNativePoster, duration, isPlaying, playbackEngine]);
 
   // 用户暂停的位置通常更有代表性，用它覆盖 4 秒默认封面的机会留给同一套缓存逻辑。
@@ -377,7 +461,7 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
   // 偏好持久化
   useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ volume }); }, [volume]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ muted }); }, [muted]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (prefsLoaded && !temporaryBoost.active && speed <= 2) updatePlayerPrefs({ speed }); }, [speed, temporaryBoost.active]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (prefsLoaded && !temporaryBoost.active) updatePlayerPrefs({ speed }); }, [speed, temporaryBoost.active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prefsLoaded) updatePlayerPrefs({ lastPanel: panel === "subtitles" || panel === "info" ? panel : null }); }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -452,16 +536,25 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
     toast("音量增强已关闭");
   }, [actions, capabilities.supportsVolumeBoost, updatePlayerPrefs, volume]);
 
-  const showGestureFeedback = useCallback((feedback: { text: string }) => {
-    setGestureHud(feedback.text);
+  const showGestureFeedback = useCallback((feedback: { text: string; kind?: string | null }) => {
+    let deducedKind: string | null = feedback.kind ?? null;
+    if (!deducedKind) {
+      if (feedback.text.includes("秒")) deducedKind = "seek";
+      else if (feedback.text.includes("音量")) deducedKind = "volume";
+      else if (feedback.text.includes("全屏")) deducedKind = "fullscreen";
+    }
+    setGestureHud({ text: feedback.text, kind: deducedKind });
+    setGestureHudVisible(true);
     window.clearTimeout(gestureTimer.current);
-    gestureTimer.current = window.setTimeout(() => setGestureHud(null), 760);
+    gestureTimer.current = window.setTimeout(() => {
+      setGestureHudVisible(false);
+    }, 760);
   }, []);
 
   const handleSeekRelative = useCallback((seconds: number) => {
     commandService.seekBy(seconds);
     showControls();
-    showGestureFeedback({ text: `${seconds > 0 ? "前进" : "后退"} ${Math.abs(seconds)} 秒` });
+    showGestureFeedback({ kind: "seek", text: `${seconds > 0 ? "前进" : "后退"} ${Math.abs(seconds)} 秒` });
   }, [commandService, showControls, showGestureFeedback]);
 
   useTrackpadGestures(playerRef, commandService, () => void toggleFullscreen(), {
@@ -489,8 +582,11 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
     return () => unlisten?.();
   }, []);
 
+  showControlsRef.current = showControls;
+  showGestureFeedbackRef.current = showGestureFeedback;
+
   usePlaybackShortcuts({
-    commands: commandService,
+    commands: commandServiceWrapper,
     temporaryBoost,
     volume,
     volumeMax,
@@ -512,11 +608,14 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
 
   useEffect(() => {
     showControls();
+  }, [showControls]);
+
+  useEffect(() => {
     return () => {
       window.clearTimeout(timer.current);
       window.clearTimeout(gestureTimer.current);
     };
-  }, [showControls]);
+  }, []);
 
   useEffect(() => {
     if (!prefsLoaded) return;
@@ -633,58 +732,63 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
     >
       <VideoSurface videoRef={videoRef} videoHostRef={videoHostRef} phase={phase} error={error} nativeVideo={capabilities.supportsVideoHost} fitMode={fitMode} subtitleSize={subPrefs.size} subtitleStyle={subPrefs.stylePreset} subtitleReadability={subtitleReadability} />
       <PlayerChrome boostActive={temporaryBoost.active}>
-      <LumiGlassSurface className={`gesture-hud ${gestureHud ? "is-visible" : ""}`} preset="chrome" sample={adaptiveGlass.samples.bottom} lowCost={chromeLowCost}>
-        <span>{gestureHud}</span>
+      <LumiGlassSurface className={`gesture-hud ${gestureHudVisible ? "is-visible" : ""}`} preset="chrome" sample={adaptiveGlass.samples.bottom} lowCost={chromeLowCost} playing={isPlaying}>
+        <div className="gesture-hud-content">
+          {gestureHud && getGestureIcon(gestureHud.kind, gestureHud.text)}
+          <span>{gestureHud?.text}</span>
+        </div>
       </LumiGlassSurface>
       <header className="top-overlay">
-        <LumiGlassSurface className="title-cluster" preset="chrome" sample={adaptiveGlass.samples["top-left"]} lowCost={chromeLowCost}>
+        <LumiGlassSurface className="title-cluster" preset="chrome" sample={adaptiveGlass.samples["top-left"]} lowCost={chromeLowCost} playing={isPlaying}>
           <IconButton label="返回首页" onClick={() => { temporaryBoost.cancel(true); onBack(); }}><ArrowLeft size={27} /></IconButton>
           <strong>{title || "未选择视频"}</strong>
         </LumiGlassSurface>
         <div className="top-actions">
-            <LumiGlassSurface className="top-tools" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={chromeLowCost} interactive>
-            <LumiGlassButton aria-label="设置" title="播放器控制中心" aria-pressed={panel === "controls"} active={panel === "controls"} onClick={() => setPanel(panel === "controls" ? null : "controls")}><SlidersHorizontal size={21} /><span>设置</span></LumiGlassButton>
-            <LumiGlassButton aria-label="字幕" title="字幕" aria-pressed={panel === "subtitles"} active={panel === "subtitles"} onClick={() => setPanel(panel === "subtitles" ? null : "subtitles")}><LumiLineIcon name="subtitles" size={24} /><span>字幕</span></LumiGlassButton>
-            <LumiGlassButton aria-label="信息" title="信息" aria-pressed={panel === "info"} active={panel === "info"} onClick={() => setPanel(panel === "info" ? null : "info")}><LumiLineIcon name="info" size={24} /><span>信息</span></LumiGlassButton>
-          </LumiGlassSurface>
-            <LumiGlassSurface className="top-tool-satellite" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={chromeLowCost} interactive>
+            <LumiLiquidGlassGroup className="top-tools" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={chromeLowCost} playing={isPlaying}>
+            <LumiGlassButton data-liquid-cell aria-label="设置" title="播放器控制中心" aria-pressed={panel === "controls"} active={panel === "controls"} onClick={() => changePanel(panel === "controls" ? null : "controls")}><SlidersHorizontal size={20} /><span>设置</span></LumiGlassButton>
+            <LumiGlassButton data-liquid-cell aria-label="列表" title="文件与历史列表" aria-pressed={panel === "playlist"} active={panel === "playlist"} onClick={() => changePanel(panel === "playlist" ? null : "playlist")}><ListVideo size={20} /><span>列表</span></LumiGlassButton>
+            <LumiGlassButton data-liquid-cell aria-label="字幕" title="字幕" aria-pressed={panel === "subtitles"} active={panel === "subtitles"} onClick={() => changePanel(panel === "subtitles" ? null : "subtitles")}><Captions size={20} /><span>字幕</span></LumiGlassButton>
+            <LumiGlassButton data-liquid-cell aria-label="信息" title="信息" aria-pressed={panel === "info"} active={panel === "info"} onClick={() => changePanel(panel === "info" ? null : "info")}><Info size={20} /><span>信息</span></LumiGlassButton>
+          </LumiLiquidGlassGroup>
+            <LumiGlassSurface className="top-tool-satellite" preset="chrome" sample={adaptiveGlass.samples["top-right"]} lowCost={chromeLowCost} interactive playing={isPlaying}>
             <LumiGlassButton aria-label="画中画" title={pipSupported ? "画中画" : "当前播放模式暂不支持系统画中画"} aria-disabled={!pipSupported} aria-pressed={pictureInPicture.active} className={`pip-button ${!pipSupported ? "pip-button--unsupported" : `pip-button--${pictureInPicture.state}`}`} active={pictureInPicture.active} onClick={() => void handlePictureInPicture()}><PictureInPicture2 size={23} /></LumiGlassButton>
           </LumiGlassSurface>
         </div>
       </header>
 
-      {panel && panel !== "controls" && (
-        <SidePanel
-          kind={panel}
-          onClose={() => setPanel(null)}
-          size={subtitleSize}
-          position={subtitlePosition}
-          autoLoad={autoLoad}
-          delay={delay}
-          encoding={encoding}
-          subtitleName={subtitleName}
-          enabled={subPrefs.enabled}
-          stylePreset={subPrefs.stylePreset}
-          overrideAssStyle={subPrefs.overrideAssStyle}
-          subtitleTracks={subtitleTracks}
-          onAddSubtitle={() => void handleAddSubtitle()}
-          onRemoveSubtitle={() => void handleRemoveSubtitle()}
-          onSize={onSize}
-          onPosition={onPosition}
-          onAutoLoad={setAutoLoad}
-          onDelay={setDelay}
-          onEncoding={onEncoding}
-          onEnabled={(enabled) => updateSubPrefs({ enabled })}
-          onStylePreset={(stylePreset) => updateSubPrefs({ stylePreset })}
-          onOverrideAssStyle={(overrideAssStyle) => updateSubPrefs({ overrideAssStyle })}
-          onSubtitleTrack={(id) => void actions.selectSubtitleTrack(id)}
-          glassSample={adaptiveGlass.samples.panel}
-          glassIntensity={adaptiveGlass.intensity}
-          playing={isPlaying}
-          lowCost={chromeLowCost}
-          supportsAss={capabilities.supportsAss}
-        />
-      )}
+      <SidePanel
+        open={panel === "subtitles" || panel === "info" || panel === "playlist"}
+        kind={activePanelKind}
+        onClose={() => changePanel(null)}
+        size={subtitleSize}
+        position={subtitlePosition}
+        autoLoad={autoLoad}
+        delay={delay}
+        encoding={encoding}
+        subtitleName={subtitleName}
+        enabled={subPrefs.enabled}
+        stylePreset={subPrefs.stylePreset}
+        overrideAssStyle={subPrefs.overrideAssStyle}
+        subtitleTracks={subtitleTracks}
+        onAddSubtitle={() => void handleAddSubtitle()}
+        onRemoveSubtitle={() => void handleRemoveSubtitle()}
+        onSize={onSize}
+        onPosition={onPosition}
+        onAutoLoad={setAutoLoad}
+        onDelay={setDelay}
+        onEncoding={onEncoding}
+        onEnabled={(enabled) => updateSubPrefs({ enabled })}
+        onStylePreset={(stylePreset) => updateSubPrefs({ stylePreset })}
+        onOverrideAssStyle={(overrideAssStyle) => updateSubPrefs({ overrideAssStyle })}
+        onSubtitleTrack={(id) => void actions.selectSubtitleTrack(id)}
+        glassSample={adaptiveGlass.samples.panel}
+        glassIntensity={adaptiveGlass.intensity}
+        playing={isPlaying}
+        lowCost={chromeLowCost}
+        supportsAss={capabilities.supportsAss}
+        pendingFile={pendingFile}
+        onOpenFile={onOpenFile}
+      />
 
       <PlayerControlCenter
         open={panel === "controls"}
@@ -704,7 +808,7 @@ export function Player({ pendingFile, pendingSubtitle, resumeHint, onOpenFile, o
         supportsVolumeBoost={capabilities.supportsVolumeBoost}
         sleepTimerMinutes={sleepTimerMinutes}
         sleepTimerLabel={sleepTimerLabel}
-        onClose={() => setPanel(null)}
+        onClose={() => changePanel(null)}
         onOpenFile={() => void handleOpenFile()}
         onSpeed={temporaryBoost.setUserSpeed}
         onFitMode={setFitMode}

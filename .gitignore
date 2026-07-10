@@ -2,11 +2,15 @@ node_modules/
 dist/
 .bootstrap-prototype/
 src-tauri/target/
+installer/target/
 *.log
 .playwright-cli/
 .workbuddy/
+.reasonix/
 artifacts/
 output/
 release/
 src-tauri/binaries/*.exe
+src-tauri/lumi-installer.exe
 src-tauri/2
+player_source_code.zip

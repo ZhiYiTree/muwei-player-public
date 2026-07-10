@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
+    "release:check": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-readiness.ps1",
     "tauri": "tauri"
   },
   "dependencies": {

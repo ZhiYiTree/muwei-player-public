@@ -44,16 +44,19 @@ export function mapSubtitlePreferencesToMpvOptions(
   const baseSize = preferences.size === "small" ? 30 : preferences.size === "large" ? 40 : 34;
   const fontSize = preset === "accessibility" ? baseSize + 4 : baseSize;
   const position = preferences.position === "high" ? 24 : preferences.position === "middle" ? 64 : 94;
+
   const style = preset === "accessibility"
-    ? { border: 2.8, shadow: 3, back: "#8C000000" }
+    ? { border: 3.0, shadow: 2.0, back: "#D9000000", color: "#FFFFFFFF" }
     : preset === "clear"
-      ? { border: 2.2, shadow: 2, back: "#48000000" }
-      : { border: 1.6, shadow: 2, back: "#00000000" };
+      ? { border: 1.2, shadow: 1.0, back: "#6B0C0E12", color: "#FFFFFFFF" }
+      : preset === "glass"
+        ? { border: 0.8, shadow: 1.0, back: "#9411141A", color: "#FFFFFFFF" }
+        : { border: 1.5, shadow: 2.0, back: "#00000000", color: "#FFFFF6F6" }; // cinema / default
 
   return [
-    ["sub-font", "Segoe UI"],
+    ["sub-font", "Microsoft YaHei"],
     ["sub-font-size", fontSize],
-    ["sub-color", "#FFFFFFFF"],
+    ["sub-color", style.color],
     ["sub-border-color", "#B8000000"],
     ["sub-border-size", style.border],
     ["sub-shadow-color", "#98000000"],

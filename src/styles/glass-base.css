@@ -1,29 +1,33 @@
-/* === Lumi Liquid Glass — macOS 26 Control Center style ===
- * 4 layers: __backdrop (SDF refraction + blur), __shield (minimal backing),
- * __edge (light border + specular), __content (children).
- * Plus __merge for the liquid-button merge animation.
+/* === Lumi Liquid Glass ===
+ * The centre stays optically clear. Material definition comes from a sampled
+ * backdrop, a narrow refractive perimeter, chromatic separation, specular
+ * light and a restrained liquid merge response.
  */
 
 .lumi-glass {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  color: var(--text-primary, #ffffff);
+  color: var(--lumi-content-color, var(--text-primary, #ffffff));
   border: 0;
   border-radius: var(--lumi-radius, 18px);
-  background: rgb(var(--lumi-glass-base-rgb, 22 22 24) / var(--lumi-glass-base-alpha, 0.16));
+  background: rgb(var(--lumi-glass-base-rgb, 255 255 255) / var(--lumi-glass-base-alpha, 0.012));
   box-shadow:
-    0 var(--lumi-shadow-y, 10px) var(--lumi-shadow-blur, 30px) rgb(0 0 0 / var(--lumi-shadow-alpha, 0.24)),
-    0 2px 8px rgb(0 0 0 / calc(var(--lumi-shadow-alpha, 0.24) * 0.45)),
-    inset 0 0 0 1px rgb(255 255 255 / var(--lumi-edge-alpha, 0.20)),
-    inset 0 1px 1.5px rgb(255 255 255 / calc(var(--lumi-sheen-alpha, 0.30) * 0.35)),
-    inset 0 -1.5px 3px rgb(0 0 0 / 0.05);
+    inset 0 1px 0 rgb(255 255 255 / .30),
+    inset 0 -1px 0 rgb(0 0 0 / .14),
+    inset 1px 0 0 rgb(255 255 255 / .07),
+    inset -1px 0 0 rgb(0 0 0 / .055),
+    0 var(--lumi-shadow-y, 8px) var(--lumi-shadow-blur, 22px) rgb(0 0 0 / var(--lumi-shadow-alpha, 0.055)),
+    0 1px 4px rgb(0 0 0 / calc(var(--lumi-shadow-alpha, 0.055) * 0.7));
   transform: scale(var(--lumi-scale-x, 1), var(--lumi-scale-y, 1));
-  transition: background 260ms var(--ease-direct), box-shadow 260ms var(--ease-direct), transform 200ms var(--ease-direct);
+  transform-origin: center;
+  transition: background 220ms var(--ease-direct), box-shadow 220ms var(--ease-direct), transform 420ms var(--ease-spring-gentle), color 220ms ease;
 }
 
 .lumi-glass__backdrop,
 .lumi-glass__shield,
+.lumi-glass__volume,
+.lumi-glass__specular,
 .lumi-glass__edge,
 .lumi-glass__merge {
   position: absolute;
@@ -32,77 +36,95 @@
   pointer-events: none;
 }
 
-/* SDF displacement refraction + light blur + saturation + brightness/contrast.
- * The --lumi-refract-filter variable is set by useEdgeDisplacement hook.
- * Falls back to plain blur when SVG backdrop filter is unsupported. */
+/* The SVG filter is applied inline only in the bounded full/lite optics tiers.
+ * Edge/simulated modes stay clear and never fall back to frosted blur. */
 .lumi-glass__backdrop {
   z-index: 0;
-  backdrop-filter: var(--lumi-refract-filter, ) blur(var(--lumi-blur, 18px)) saturate(var(--lumi-saturation, 1.32)) brightness(1.02) contrast(1.02);
-  -webkit-backdrop-filter: var(--lumi-refract-filter, ) blur(var(--lumi-blur, 18px)) saturate(var(--lumi-saturation, 1.32)) brightness(1.02) contrast(1.02);
-  transition:
-    backdrop-filter 260ms var(--ease-direct),
-    -webkit-backdrop-filter 260ms var(--ease-direct);
+  opacity: var(--lumi-filter-opacity, 1);
+  backdrop-filter: var(--lumi-refract-filter, blur(0px)) blur(var(--lumi-blur, 0px)) saturate(var(--lumi-saturation, 1.2)) brightness(var(--lumi-brightness, 1)) contrast(1.035);
+  -webkit-backdrop-filter: var(--lumi-refract-filter, blur(0px)) blur(var(--lumi-blur, 0px)) saturate(var(--lumi-saturation, 1.2)) brightness(var(--lumi-brightness, 1)) contrast(1.035);
+  transition: opacity 180ms var(--ease-direct);
 }
 
 .lumi-glass__backdrop::after {
   content: "";
   position: absolute;
   inset: 0;
+  padding: var(--lumi-optic-band, 10px);
   border-radius: inherit;
   background: radial-gradient(
-    circle 140px at var(--lumi-pointer-x, 50%) var(--lumi-pointer-y, 0%),
-    rgba(255, 255, 255, 0.022) 0%,
-    rgba(218, 246, 255, 0.010) 28%,
-    transparent 65%
+    circle 150px at var(--lumi-pointer-x, 50%) var(--lumi-pointer-y, 0%),
+    rgb(255 255 255 / calc(.16 * var(--lumi-press-glow, 0))) 0%,
+    rgb(170 235 255 / calc(.08 * var(--lumi-press-glow, 0))) 34%,
+    transparent 70%
   );
-  mix-blend-mode: overlay;
+  mix-blend-mode: screen;
   pointer-events: none;
-  z-index: 2;
-  opacity: calc(var(--lumi-press-glow, 0) * 0.018);
-  transition: opacity 260ms ease, background 260ms var(--ease-direct);
-}
-
-/* Extra darkening on bright / saturated backgrounds */
-.lumi-glass__shield {
-  z-index: 1;
-  background:
-    radial-gradient(
-      circle 180px at var(--lumi-pointer-x, 50%) var(--lumi-pointer-y, 0%),
-      rgb(255 255 255 / calc(var(--lumi-press-glow, 0) * 0.018)),
-      transparent 58%
-    ),
-    rgb(0 0 0 / var(--lumi-glass-shield-alpha, 0));
-}
-
-/* 1px inner light edge + specular sheen + pseudo chromatic aberration.
- * The gradient angle follows the pointer via --lumi-rim-angle.
- * Refraction strength from pointer proximity intensifies the edge sparkle. */
-.lumi-glass__edge {
-  z-index: 2;
-  padding: 1px;
-  background: linear-gradient(
-    var(--lumi-rim-angle, 128deg),
-    rgb(255 255 255 / calc(var(--lumi-sheen-alpha, 0.30) * 0.18 + 0.024)) 0%,
-    rgb(255 255 255 / calc(var(--lumi-sheen-alpha, 0.30) * 0.12 + var(--lumi-refraction-strength, 0) * 0.08)) 18%,
-    transparent 38%,
-    transparent 62%,
-    rgb(255 255 255 / calc(var(--lumi-sheen-alpha, 0.30) * 0.10 + var(--lumi-refraction-strength, 0) * 0.08)) 82%,
-    rgb(255 255 255 / calc(var(--lumi-sheen-alpha, 0.30) * 0.18 + 0.022)) 100%
-  );
-  box-shadow:
-    inset  1px  1px 0 0 rgb(255 255 255 / calc(0.032 + var(--lumi-refraction-strength, 0) * 0.035)),
-    inset -1px -1px 0 0 rgb(255 255 255 / calc(0.016 + var(--lumi-refraction-strength, 0) * 0.015));
-  transition:
-    background 260ms var(--ease-direct),
-    opacity 180ms ease;
+  opacity: .9;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
+  transition: background 180ms var(--ease-direct);
 }
 
+/* Localized readability compensation. It never becomes a broad black mask. */
+.lumi-glass__shield {
+  z-index: 1;
+  background: rgb(3 8 14 / var(--lumi-glass-shield-alpha, 0));
+}
 
-/* Liquid-button merge bridge */
+.lumi-glass__volume {
+  z-index: 2;
+  padding: 1px;
+  opacity: .72;
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / .18), transparent 24% 72%, rgb(99 211 255 / .09)),
+    linear-gradient(325deg, rgb(250 150 225 / .055), transparent 28% 68%, rgb(255 255 255 / .08));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  mix-blend-mode: screen;
+}
+
+.lumi-glass__specular {
+  z-index: 3;
+  padding: 1px;
+  opacity: var(--lumi-sheen-alpha, .13);
+  background: radial-gradient(
+    ellipse 68% 42% at var(--lumi-pointer-x, 38%) var(--lumi-pointer-y, 0%),
+    rgb(255 255 255 / .92),
+    rgb(219 248 255 / .28) 34%,
+    transparent 72%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  mix-blend-mode: screen;
+}
+
+.lumi-glass__edge {
+  z-index: 3;
+  padding: .75px;
+  opacity: var(--lumi-edge-alpha, .18);
+  background: conic-gradient(
+    from var(--lumi-rim-angle, 128deg),
+    rgb(255 255 255 / .9),
+    rgb(89 215 255 / .26) 22%,
+    transparent 38% 63%,
+    rgb(247 130 220 / .16) 78%,
+    rgb(255 255 255 / .74)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  mix-blend-mode: screen;
+}
+
+/* Short-lived liquid bridge between neighbouring controls. */
 .lumi-glass__merge {
   inset: auto;
   left: 0;
@@ -111,14 +133,14 @@
   height: var(--lumi-merge-h, 0px);
   border-radius: min(18px, calc(var(--lumi-merge-h, 0px) / 2));
   transform: translate3d(var(--lumi-merge-x, 0px), var(--lumi-merge-y, 0px), 0);
-  opacity: var(--lumi-merge-opacity, 0);
-  z-index: 1;
+  opacity: calc(var(--lumi-merge-opacity, 0) * .24);
+  z-index: 2;
   background:
-    radial-gradient(circle at 45% 0, rgb(255 255 255 / 0.38), transparent 54%),
-    linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(114 207 255 / 0.08));
+    radial-gradient(circle at 45% 0, rgb(255 255 255 / .22), transparent 54%),
+    linear-gradient(180deg, rgb(255 255 255 / .08), rgb(114 207 255 / .035));
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.34),
-    inset 0 -1px 0 rgb(111 205 255 / 0.2);
+    inset 0 0 0 .5px rgb(255 255 255 / .18),
+    inset 0 -1px 0 rgb(111 205 255 / .10);
   mix-blend-mode: screen;
   filter: none;
   transition: opacity 120ms ease, transform 180ms var(--ease-spring-gentle);
@@ -126,21 +148,83 @@
 
 .lumi-glass__content {
   position: relative;
-  z-index: 3;
+  z-index: 4;
   width: 100%;
   height: 100%;
-  text-shadow: var(--lumi-glass-content-shadow, 0 1px var(--lumi-text-shadow-blur, 3px) rgb(0 0 0 / var(--lumi-text-shadow, 0.18)));
+  text-shadow: var(--lumi-halo-shadow, var(--lumi-glass-content-shadow, 0 1px var(--lumi-text-shadow-blur, 3px) rgb(0 0 0 / var(--lumi-text-shadow, 0.18))));
 }
 
-/* Low-cost mode: reduce blur to 2px, dim edge, keep refraction if supported */
+/* Low-cost mode keeps the lens silhouette but drops SVG displacement. */
 .lumi-glass[data-cost="low"] .lumi-glass__backdrop {
-  backdrop-filter: var(--lumi-refract-filter, ) blur(2px) saturate(1.08) brightness(1.02);
-  -webkit-backdrop-filter: var(--lumi-refract-filter, ) blur(2px) saturate(1.08) brightness(1.02);
+  filter: none !important;
+  backdrop-filter: saturate(1.1) brightness(var(--lumi-brightness, 1));
+  -webkit-backdrop-filter: saturate(1.1) brightness(var(--lumi-brightness, 1));
 }
 
-.lumi-glass[data-cost="low"] .lumi-glass__edge {
-  opacity: 0.56;
+/* A group owns exactly one optical stack. The SVG below is only an edge-local
+ * union mask for pressed neighbours; it never creates another blur/filter. */
+.lumi-glass-group .lumi-glass__content {
+  display: block;
+  padding: 0;
 }
+
+.lumi-glass-group__content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.lumi-glass-group__merge-mask {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: center;
+}
+
+.lumi-glass-group[data-liquid-merge="press"] .lumi-glass-group__merge-mask {
+  opacity: 1;
+  animation: lumi-liquid-join 180ms var(--ease-spring-gentle) both;
+}
+
+.lumi-glass-group[data-liquid-merge="release"] .lumi-glass-group__merge-mask {
+  opacity: 0;
+  animation: lumi-liquid-split 230ms var(--ease-spring-bouncy) both;
+}
+
+.lumi-glass-group__merge-fill {
+  fill: rgb(222 247 255 / .072);
+}
+
+.lumi-glass-group__merge-rim {
+  fill: none;
+  stroke: rgb(241 253 255 / .54);
+  stroke-width: .85;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(1px 0 0 rgb(87 215 255 / .18)) drop-shadow(-1px 0 0 rgb(248 134 224 / .11));
+}
+
+@keyframes lumi-liquid-join {
+  from { opacity: 0; transform: scale(.93, .84); }
+  62% { opacity: 1; transform: scale(1.016, 1.03); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes lumi-liquid-split {
+  from { opacity: 1; transform: scale(1); }
+  48% { opacity: .7; transform: scale(1.012, .94); }
+  to { opacity: 0; transform: scale(.97, .82); }
+}
+
+.lumi-glass[data-cost="low"] .lumi-glass__volume { opacity: .58; }
+.lumi-glass[data-cost="low"] .lumi-glass__specular { opacity: .82; }
+.lumi-glass[data-cost="low"] .lumi-glass__edge { opacity: .9; }
 
 /* Solid-GPU fallback: no blur, no refraction — just opaque dark card */
 .lumi-glass[data-gpu="solid"] {
@@ -156,16 +240,15 @@
 
 /* Interactive states */
 .lumi-glass.is-interactive {
-  transition: transform 450ms var(--ease-spring-gentle), background 200ms ease, box-shadow 300ms var(--ease-spring-gentle);
+  transition: transform 450ms var(--ease-spring-gentle), background 180ms ease, box-shadow 300ms var(--ease-spring-gentle);
+  will-change: transform;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .lumi-glass.is-interactive:hover {
     transform: translateY(-1px) scale(var(--lumi-scale-x, 1), var(--lumi-scale-y, 1));
-    background: rgb(var(--lumi-glass-base-rgb, 22 22 24) / calc(var(--lumi-glass-base-alpha, 0.16) + 0.02));
     box-shadow:
-      0 var(--lumi-shadow-y, 10px) calc(var(--lumi-shadow-blur, 30px) + 4px) rgb(0 0 0 / var(--lumi-shadow-alpha, 0.28)),
-      inset 0 0 0 1px rgb(255 255 255 / calc(var(--lumi-edge-alpha, 0.20) + 0.08));
+      0 var(--lumi-shadow-y, 8px) calc(var(--lumi-shadow-blur, 22px) + 3px) rgb(0 0 0 / calc(var(--lumi-shadow-alpha, .055) * 1.12));
   }
 }
 
@@ -181,18 +264,7 @@
   }
 }
 
-/* ── Gooey merge group ──
- * Apply the lumi-gooey SVG filter to a wrapper around adjacent buttons
- * so their translucent backgrounds organically merge when they overlap.
- *
- * This mimics liquid-dom's SDF smooth-union (normal-gated metaball
- * merging in WGSL) with a simple alpha-threshold trick borrowed from
- * liquid-glass-react's feColorMatrix technique:
- *   blur → sharpen alpha → composite original on top.
- *
- * IMPORTANT: never apply this to containers with text — it will blur
- * the text. Only use on background-shape layers. The text must be
- * rendered in a separate z-layer above. */
+/* Optional background-only gooey group. Never apply it to text content. */
 .lumi-merge-group {
   filter: url(#lumi-gooey);
 }
@@ -222,8 +294,8 @@
   z-index: -1;
   border-radius: inherit;
   opacity: var(--lumi-button-glow, 0);
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, 0.12);
   transition: opacity 140ms ease;
 }
 
@@ -234,6 +306,22 @@
 
 .lumi-glass-button.is-active {
   color: #fff;
+}
+
+/* Content stays independently clickable, but a group never gives each action
+ * its own frosted tile or highlight. The material is the shared parent. */
+.lumi-glass-group .lumi-glass-button::after {
+  display: none;
+}
+
+.lumi-glass-group .lumi-glass-button:active {
+  transform: scale(.97);
+}
+
+/* The shared top capsule is one optical object; its actions must not grow
+ * separate pearl-white blobs behind their icons. */
+.top-tools .lumi-glass-button::after {
+  display: none;
 }
 
 .lumi-glass-button:disabled,

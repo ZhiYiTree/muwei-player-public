@@ -1,8 +1,8 @@
-# Lumi Player
+# 幕微
 
-Lumi Player is a quiet, content-first Windows local video player built with Tauri 2, React, and TypeScript.
+幕微 is a quiet, content-first Windows local video player built with Tauri 2, React, TypeScript, and a bundled compatibility playback sidecar.
 
-Current release: `0.1.0-beta.3`.
+Current beta: `0.1.0-beta.6`.
 
 ## Development
 
@@ -10,6 +10,8 @@ Current release: `0.1.0-beta.3`.
 npm install
 npm run tauri dev
 ```
+
+The package and internal code identifiers still use `lumi-player` where changing them would add migration risk.
 
 ## Build
 
@@ -21,13 +23,21 @@ npm run tauri build
 
 The Windows NSIS installer is written to `src-tauri/target/release/bundle/nsis/`.
 
+Before publishing a beta, run:
+
+```powershell
+npm run release:check
+```
+
 ## Beta capabilities
 
 - Local video opening, native drag and drop, and persisted playback history
 - Resume playback, speed controls, volume, fullscreen, and system Picture-in-Picture
-- SRT and VTT subtitles
+- SRT, VTT, and compatibility-priority subtitle handling
 - Fit, fill, and original-size video display modes
+- Automatic playback selection for lightweight and compatibility-priority scenarios
+- Simplified Chinese Windows installer artwork and NSIS localization
 
 ## Known limits
 
-AVI and ASS/SSA effects are not supported by the current HTML5 Video core. HEVC and MKV support depends on Windows and WebView2 codecs. The unsigned installer may trigger SmartScreen.
+Public 1.0 still requires updater infrastructure, Windows code signing, clean overwrite-update testing, and the full playback smoke matrix listed in `docs/RELEASE-1.0-DISTRIBUTION.md`. Unsigned beta installers may trigger SmartScreen.

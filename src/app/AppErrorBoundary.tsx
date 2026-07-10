@@ -49,7 +49,7 @@ export class AppErrorBoundary extends Component<Props, State> {
       <main className="boot-recovery">
         <LumiGlassSurface className="boot-recovery__panel" preset="popover" lowCost>
           <span className="boot-recovery__mark"><AlertTriangle size={32} /></span>
-          <span className="boot-recovery__eyebrow">LUMI RECOVERY</span>
+          <span className="boot-recovery__eyebrow">幕微恢复</span>
           <h1>启动时遇到问题</h1>
           <p>界面没有正确完成加载。可以先重新打开；如果仍然失败，就恢复默认偏好后再进入。</p>
           <div className="boot-recovery__actions">

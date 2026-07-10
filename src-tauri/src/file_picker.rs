@@ -59,7 +59,7 @@ async fn pick(
     title: &'static str,
     filter: &'static str,
 ) -> Result<Option<String>, String> {
-    let owner = window.hwnd().map_err(|_| "无法获取 Lumi 主窗口句柄")?.0 as isize;
+    let owner = window.hwnd().map_err(|_| "无法获取幕微主窗口句柄")?.0 as isize;
     let (sender, receiver) = oneshot::channel();
     window
         .run_on_main_thread(move || {

@@ -621,7 +621,7 @@ pub async fn start_mpv(
         "--no-border".to_string(),
         "--input-default-bindings=no".to_string(),
         "--no-input-builtin-bindings".to_string(),
-        "--title=Lumi Player".to_string(),
+        "--title=幕微".to_string(),
     ];
     if let Some(hwnd) = embedded_hwnd {
         args.push(format!("--wid={}", hwnd as u32));
@@ -744,20 +744,28 @@ pub async fn mpv_capture_poster(
         .as_ref()
         .map(|session| session.writer.clone())
         .ok_or("兼容播放尚未启动")?;
-    send_json(
-        &writer,
-        json!({ "command": ["screenshot-to-file", output, "video"] }),
-    )
-    .await?;
-    for _ in 0..20 {
-        if path.is_file() {
-            let bytes = std::fs::read(&path).map_err(|_| "无法读取播放封面截图")?;
-            let _ = std::fs::remove_file(&path);
-            if !bytes.is_empty() {
-                return Ok(bytes);
+
+    // 优先使用 window 子目标：从 swapchain 截取，不依赖 GPU 纹理读回，
+    // 在混合显卡、硬件解码、D3D11 等场景下远比 video 子目标可靠。
+    // video 子目标需要从 GPU 纹理读回原始帧，容易在安装版中静默失败。
+    for subtarget in &["window", "video"] {
+        send_json(
+            &writer,
+            json!({ "command": ["screenshot-to-file", &output, subtarget] }),
+        )
+        .await?;
+        for _ in 0..20 {
+            if path.is_file() {
+                let bytes = std::fs::read(&path).map_err(|_| "无法读取播放封面截图")?;
+                let _ = std::fs::remove_file(&path);
+                if !bytes.is_empty() {
+                    return Ok(bytes);
+                }
             }
+            sleep(Duration::from_millis(100)).await;
         }
-        sleep(Duration::from_millis(100)).await;
+        // window 子目标失败 → 尝试 video 子目标作为降级
+        let _ = std::fs::remove_file(&path);
     }
     Err("播放封面截图超时".into())
 }

@@ -77,7 +77,7 @@ pub fn video_host_create(
             return Ok(to_info(*existing));
         }
     }
-    let parent = window.hwnd().map_err(|_| "无法获取 Lumi 主窗口句柄")?.0 as isize;
+    let parent = window.hwnd().map_err(|_| "无法获取幕微主窗口句柄")?.0 as isize;
     let created = on_main_thread(&window, move || {
         let class_name = wide("STATIC");
         let title = wide("");

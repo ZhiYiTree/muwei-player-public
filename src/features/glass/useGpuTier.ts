@@ -6,6 +6,10 @@ let cachedTier: GlassGpuTier | null = null;
 
 function detectGpuTier(): GlassGpuTier {
   if (cachedTier) return cachedTier;
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).get("glass-optics") === "full") {
+    cachedTier = "blur";
+    return cachedTier;
+  }
   try {
     const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");

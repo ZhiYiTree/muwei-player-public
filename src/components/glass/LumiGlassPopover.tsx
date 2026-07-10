@@ -1,7 +1,6 @@
-import type { ComponentProps } from "react";
+import { forwardRef, type ComponentProps } from "react";
 import { LumiLiquidGlass } from "./LumiLiquidGlass";
 
-export function LumiGlassPopover(props: ComponentProps<typeof LumiLiquidGlass>) {
-  return <LumiLiquidGlass preset="popover" as="aside" {...props} />;
-}
-
+export const LumiGlassPopover = forwardRef<HTMLElement, ComponentProps<typeof LumiLiquidGlass>>((props, ref) => {
+  return <LumiLiquidGlass ref={ref} preset="popover" as="aside" {...props} />;
+});

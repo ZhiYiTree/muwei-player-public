@@ -156,7 +156,7 @@ export function usePlayback(videoRef: React.RefObject<HTMLVideoElement | null>, 
     }
     if (target === "mpv" && !canUseMpv) {
       if (preference === "compatibility") {
-        storeActions.setError("此视频需要兼容播放，请使用完整安装版 Lumi Player。");
+        storeActions.setError("此视频需要兼容播放，请使用完整安装版幕微。");
         return;
       }
       target = "html5";

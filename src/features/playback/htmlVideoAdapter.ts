@@ -17,16 +17,28 @@ import type { SubtitlePreferences, VideoFitMode } from "../storage/storageTypes"
  * 未来 TauriMpvAdapter 落地后，在 usePlayback 的工厂里换一行即可。
  */
 
+type AudioBoostPipeline = {
+  context: AudioContext;
+  source: MediaElementAudioSourceNode;
+  gain: GainNode;
+};
+
+const audioBoostPipelines = new WeakMap<HTMLVideoElement, AudioBoostPipeline>();
+
 export class HtmlVideoAdapter implements PlaybackAdapter {
   private video: HTMLVideoElement;
   private track: HTMLTrackElement | null = null;
   private listeners = new Set<(s: PlaybackState) => void>();
   private objectUrl: string | null = null;
   private lastPositionUpdate = 0;
+  private audioContext: AudioContext | null = null;
+  private audioSource: MediaElementAudioSourceNode | null = null;
+  private gainNode: GainNode | null = null;
+  private requestedVolume = playbackStore.get().volume;
 
   constructor(video: HTMLVideoElement) {
     this.video = video;
-    video.volume = playbackStore.get().volume / 100;
+    this.applyVolume(this.requestedVolume);
     video.muted = false;
     this.bindEvents();
   }
@@ -59,7 +71,10 @@ export class HtmlVideoAdapter implements PlaybackAdapter {
   private onPlay = () => { actions.setPlaying(true); actions.setPhase("playing"); };
   private onPause = () => actions.setPlaying(false);
   private onEnded = () => { actions.setPlaying(false); actions.setPosition(this.video.duration || 0); };
-  private onVol = () => { actions.setVolume(Math.round(this.video.volume * 100)); actions.setMuted(this.video.muted); };
+  private onVol = () => {
+    actions.setVolume(this.requestedVolume > 100 ? this.requestedVolume : Math.round(this.video.volume * 100));
+    actions.setMuted(this.video.muted);
+  };
   private onRate = () => actions.setSpeed(this.video.playbackRate);
   private onError = () => {
     const code = this.video.error?.code;
@@ -131,10 +146,42 @@ export class HtmlVideoAdapter implements PlaybackAdapter {
     this.video.currentTime = Math.max(0, Math.min(this.video.duration || 0, position));
     actions.setPosition(this.video.currentTime);
   }
-  async setVolume(volume: number): Promise<void> {
-    const safeVolume = Math.max(0, Math.min(100, volume));
-    this.video.volume = safeVolume / 100;
+  private ensureGainPipeline() {
+    if (this.gainNode) return this.gainNode;
+    const existing = audioBoostPipelines.get(this.video);
+    if (existing) {
+      this.audioContext = existing.context;
+      this.audioSource = existing.source;
+      this.gainNode = existing.gain;
+      return this.gainNode;
+    }
+    const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtor) return null;
+    try {
+      this.audioContext = this.audioContext ?? new AudioCtor();
+      this.audioSource = this.audioSource ?? this.audioContext.createMediaElementSource(this.video);
+      this.gainNode = this.audioContext.createGain();
+      this.audioSource.connect(this.gainNode);
+      this.gainNode.connect(this.audioContext.destination);
+      audioBoostPipelines.set(this.video, { context: this.audioContext, source: this.audioSource, gain: this.gainNode });
+      return this.gainNode;
+    } catch {
+      return null;
+    }
+  }
+
+  private applyVolume(volume: number) {
+    const safeVolume = Math.max(0, Math.min(130, volume));
+    this.requestedVolume = safeVolume;
+    this.video.volume = Math.min(1, safeVolume / 100);
+    const gain = safeVolume > 100 ? this.ensureGainPipeline() : this.gainNode;
+    if (gain) gain.gain.value = safeVolume > 100 ? safeVolume / 100 : 1;
+    if (safeVolume > 100) void this.audioContext?.resume().catch(() => undefined);
     playbackStore.set({ volume: safeVolume });
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    this.applyVolume(volume);
   }
   async setMuted(muted: boolean): Promise<void> { this.video.muted = muted; }
   async setSpeed(speed: number): Promise<void> { this.video.playbackRate = Math.max(0.5, Math.min(5, speed)); }
@@ -225,6 +272,9 @@ export class HtmlVideoAdapter implements PlaybackAdapter {
     v.removeEventListener("waiting", this.onWaiting);
     v.removeEventListener("canplay", this.onCanPlay);
     v.pause();
+    this.gainNode = null;
+    this.audioSource = null;
+    this.audioContext = null;
     if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
     v.removeAttribute("src");
     v.load();

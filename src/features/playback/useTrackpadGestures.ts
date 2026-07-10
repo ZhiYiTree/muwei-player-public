@@ -60,7 +60,7 @@ export function useTrackpadGestures(
       if (!horizontal && !vertical) return;
       event.preventDefault();
       if (horizontal) {
-        const direction = event.deltaX > 0 ? 1 : -1;
+        const direction = event.deltaX > 0 ? -1 : 1;
         if (direction !== lastSeekDirection.current) seekTotal.current = 0;
         lastSeekDirection.current = direction;
         seekTotal.current += event.deltaX;
@@ -76,7 +76,7 @@ export function useTrackpadGestures(
         volumeTotal.current += event.deltaY;
         const threshold = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 3 : 34;
         if (Math.abs(volumeTotal.current) >= threshold) {
-          const direction = volumeTotal.current < 0 ? 1 : -1;
+          const direction = volumeTotal.current < 0 ? -1 : 1;
           const next = Math.max(0, Math.min(optionsRef.current.volumeMax, optionsRef.current.volume + direction * 3));
           optionsRef.current.setVolume(next);
           feedback({ kind: "volume", text: `音量 ${next}%` });

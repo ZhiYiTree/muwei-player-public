@@ -1,61 +1,210 @@
-# Prototype Instructions
+# 幕微 Engineering Instructions
 
-Run the local server yourself and open the preview in the in-app browser. Do not give the user server-start instructions when you can run it.
+This file is the single current source of truth for the repository. Historical P0/P1/P2 prototype notes are intentionally removed. If code, comments, screenshots, or older documents disagree with this file, follow this file.
 
-Before making substantial visual changes, use the Product Design plugin's `get-context` skill when the visual source is unclear or no longer matches the current goal. When the user gives durable prototype-specific design feedback, preferences, or decisions, record them in `AGENTS.md`.
+## 1. Product
 
-When implementing from a selected generated mock, treat that image as the source of truth for layout, component anatomy, density, spacing, color, typography, visible content, and hierarchy.
+幕微 is a local-first premium Windows video player with the restraint of IINA, the content focus of Apple TV, and the reliability expected from a native Windows media app.
 
-P0.6 keeps the established player visuals intact: use the real system Picture-in-Picture API only, never show a decorative PiP shell, and keep the playback-page file opener as a lightweight icon in the existing top tool capsule.
+- Public UI uses user concepts: 打开文件、继续观看、字幕、倍速、全屏、画面适应、兼容优先。
+- Ordinary UI never exposes implementation terms such as mpv, HTML5, VideoHost, HWND, IPC, shader, or displacement map.
+- The app uses one undecorated Tauri window. Keep the compact macOS-style traffic lights, their real window actions, and the draggable empty top strip. Do not restore a native Windows title bar.
+- Use the official 幕微 projector-and-shadow-puppet mark. Internal `lumi` identifiers may remain when renaming would add migration risk.
 
-The playback controls are intentionally split by responsibility: the top capsule owns settings, subtitles, information, and Picture-in-Picture; the bottom bar owns playback plus one fullscreen satellite. Keep the control center lightweight, preserve the real empty home state, and reopen Tauri history from stored absolute paths without prompting for the file again.
+## 2. Player anatomy
 
-The bottom satellite now owns fullscreen enter/exit only. Video fit modes belong exclusively to the top control center. Lumi Player uses an undecorated Tauri window with compact macOS-style traffic lights above the Home brand; they must call the real close, minimize, and maximize/restore APIs, and the empty top strip must remain draggable. Do not restore or duplicate the native Windows title bar.
+Keep the established player layout unless the user explicitly asks to redesign it.
 
-P1.0 uses adaptive glass that borrows low-frequency regional color and readability data from the current video without filtering the video itself. Keep text and icons fully opaque above the optical layers, default to the balanced preset, and automatically reduce blur, refraction, and chromatic effects during playback, fullscreen, or 4K workloads.
+- Top functional layer: back/title, one shared settings/list/subtitles/info group, and one real system Picture-in-Picture satellite.
+- Bottom functional layer: one shared two-row playback island with timeline, transport, volume, and one separate circular fullscreen satellite.
+- Fit modes live only in the top control center. The bottom satellite owns fullscreen enter/exit only.
+- Do not add fake covers, decorative PiP windows, duplicated file actions, marketing headings, or technical status labels.
+- Playback menus open from their trigger and use one outer surface with flat internal controls. Never nest glass cards inside glass popovers.
 
-P1.1 keeps HTML5 Video as the lightweight engine and adds a bundled mpv subprocess as the optional high-compatibility engine. The UI names are Auto, Lightweight, and High Compatibility; do not expose the mpv brand in ordinary controls. The first subprocess implementation owns a separate native video window controlled by Lumi through JSON IPC; do not claim that it is embedded beneath the WebView chrome.
+## 3. Playback architecture boundary
 
-P2.1 replaces page-level glass styling with the LumiGlass component system. Use a modular control-center density inspired by Apple Control Center, a quiet sidebar/list hierarchy for Home, and an immersive first viewport without fake media covers. Playback chrome uses a single two-row bottom island with timeline above and playback, volume, and fullscreen below. Keep optical effects outside the real video surface and lower refraction cost during playback, fullscreen, or 4K workloads.
+幕微 has one `PlayerSession` and two rendering paths selected through `EngineCapabilities`.
 
-P1.9 replaces the Tauri dialog plugin path with one Rust-owned Win32 file picker and a shared frontend in-flight lock. Keep seek commits coalesced with optimistic UI updates, reserve a 320 ms ArrowRight hold for temporary 3x playback, and always restore that temporary speed on keyup, blur, visibility loss, file/engine changes, or leaving the player. Browser and native playback areas must not expose default context menus; real editable text fields may retain theirs.
+### HTML video path
 
-P2.0 defines Lumi as one mpv-first player shell with one PlayerSession. The installed app chooses the bundled mpv sidecar by default; HTML5 is a browser/dev or unavailable-sidecar fallback, not a parallel user-facing mode. UI must use EngineCapabilities instead of engine-name checks, and user-facing playback choices remain Automatic and Compatibility Priority. Preserve the stable sidecar plus VideoHost rendering boundary and do not pursue libmpv or copy GPL project code during this architecture phase.
+- Prefer for MP4, M4V, MOV, and WebM when supported.
+- The video and WebView chrome share a compositor, so bounded controls may sample and refract the video backdrop.
+- Keep the video pixels unfiltered. All UI optics belong to the functional control layer above it.
 
-P1.4 validated mpv `--wid` with a managed Win32 VideoHost. High-compatibility playback now uses a child HWND inside the Lumi main window. Native child windows sit above WebView content, so keep the stable split layout: top and bottom controls remain outside the native video bounds, and open side panels reserve space by shrinking the VideoHost. Do not claim that WebView overlays can cover the native video, and do not add an overlay window unless this conservative layout becomes insufficient.
+### Compatibility path
 
-P1.7 uses Cinema as the default subtitle preset, with Clear, Glass, and Accessibility alternatives. HTML5 renders SRT/VTT through native cues; its Glass preset is a readable translucent fallback rather than true liquid glass. High-compatibility playback maps text subtitle presets to native subtitle properties, while ASS/SSA keeps authored styles unless the user explicitly enables unified styling.
+- Use the bundled compatibility sidecar and managed Win32 VideoHost for MKV, AVI, transport streams, HEVC/HDR candidates, ASS-heavy media, or explicit Compatibility Priority.
+- VideoHost is a child HWND above WebView content. WebView `backdrop-filter` cannot sample, cover, or distort its pixels.
+- Controls stay outside the native video bounds; open panels reserve space by shrinking VideoHost.
+- Compatibility glass is simulated from sampled/readability colors and edge lighting. Never claim it is real backdrop refraction.
+- Do not replace this stable boundary with libmpv or an overlay window without a separate architecture decision.
 
-P1.8 keeps the version at beta.3 until release-candidate pressure gates pass. Installed-build testing found repeated native file-dialog calls retain handles and worker threads, while engine switching, fullscreen, minimize/restore, VideoHost, and mpv cleanup remain stable. Treat the dialog retention as a beta.4 blocker. Multi-display, alternate-DPI, sleep/resume, true long-source subtitle drift, and multi-audio-track tests must also be completed before promotion.
+## 4. Liquid glass definition
 
-The current visual source of truth uses clear edge-refraction glass: a transparent center, restrained SVG displacement at the perimeter, a one-pixel specular edge, and sharp opaque content. Do not bring back black glass masks, colored bloom, mouse-follow stretching, or decorative spring motion. Home remains content-led and immersive, and playback keeps one separate round fullscreen satellite beside the main control island.
+Liquid glass is a functional optical material, not frosted decoration.
 
-Player menus follow the macOS 26 and iOS 26 method: related toolbar actions share one floating glass group, a distinct action may use a separate circular lens, menus open from their trigger, and grouped choices use continuous concentric segmented surfaces. Never nest glass cards inside a glass popover. Refraction maps must keep a neutral center and displace only a narrow rounded edge; playback uses the low-cost clear path.
+Required characteristics:
 
-Installed mpv playback keeps system PiP real by temporarily switching the current source and position to the HTML video element, entering the native Picture-in-Picture API, and returning to mpv after PiP exits. Fit modes must reach both engines: mpv maps Fill to `panscan=1`, Fit to `panscan=0`, and Original to `video-unscaled=yes`. The embedded VideoHost meets the bottom control island with no exposed gap; native hidden-control rules must preserve the island's centering transform so the fullscreen satellite never leaves the viewport.
+- A near-clear center that preserves recognizable content underneath.
+- Shape-bound lensing concentrated in an 8–14 CSS-pixel rounded perimeter.
+- Directional one-pixel thickness: upper/left light, lower/right restrained dark edge.
+- A localized specular response driven by CSS variables, never React render loops.
+- Restrained cyan/magenta separation only on the rim.
+- Fully opaque, sharp text and icons above every optical layer.
+- Short, interruptible press/release feedback. Resting controls remain quiet.
 
-Automatic playback now prioritizes HTML5 for MP4, M4V, MOV, and WebM so playback chrome can truly float over the video surface. Compatibility Priority keeps the native mpv VideoHost for MKV, AVI, ASS-heavy, and manually selected compatibility playback; its controls remain docked because WebView content cannot cover the native child HWND.
+The material must still read as glass when blur, color separation, and interaction are disabled. Real or simulated lensing plus thickness establishes the material; blur and chroma only support it.
 
-Home keeps a single file-opening action in the hero and does not repeat it at the bottom of the sidebar. The header plus hero should occupy roughly 61.8% of the first viewport, the continue action stays adjacent to the hero copy, and missing posters use the real Lumi icon as a restrained branded fallback instead of a dead black tile.
+## 5. Glass architecture
 
-Scrollable Lumi surfaces hide horizontal scrollbars and use a narrow low-contrast translucent vertical thumb on a transparent track. Scrollbars should recede into the glass and become more visible only on hover.
+The implementation is split into five responsibilities. Do not collapse them back into one component.
 
-Motion follows Apple interaction principles: transitions are short, continuous, interruptible, and directional; menus materialize from their trigger, while screen changes use the native View Transitions API when available. Fine-pointer input gets restrained hover lift and press feedback, direct touch gets stronger compression and internal illumination, and reduced-motion removes spatial movement. Glass follows an adaptive Clear/Shield model informed by Apple Liquid Glass and HarmonyOS immersive light: calm dark media stays highly transparent, while bright, saturated, or complex media receives only a localized dark backing, stronger edge separation, and text shadow. Never animate blur or refraction during playback.
+```text
+glass/
+├─ runtime/          capability and mode selection
+├─ optics/           SDF map generation, cache, SVG filter lifecycle
+├─ material/         adaptive CSS variable calculation
+├─ LumiLiquidGlass   one optical surface and sharp content slot
+└─ LumiLiquidGlassGroup
+   ├─ one shared optical surface
+   ├─ one shared backdrop sample/filter
+   ├─ one temporary union/bridge mask
+   └─ independent semantic hit targets
+```
 
-P2.4 follows the supplied `G:/IMPLEMENTATION-GUIDE.md` for the liquid glass component core: Canvas 2D superellipse displacement maps feed SVG filters, centers stay transparent, chromatic/edge refraction remains perimeter-only, and playback low-cost mode disables SVG filter work. The Home background uses the cyan water-glass image from `ChatGPT Image 2026年7月6日 23_37_20.png` as the preferred source because it is more fluid and clear than the colder blue-white alternative.
+### Runtime modes
 
-Home sidebar glass must stay neutral clear, not cyan/green sampled from the background. Playback chrome must use one unified low-cost clear glass path so separate controls do not show mismatched SVG refraction maps.
+Every surface resolves to exactly one mode:
 
-Lumi glass readability follows a continuous HarmonyOS-inspired compensation model, not a binary clear/shield switch: text shadow, light edge, tint alpha, edge alpha, and saturation compression should be functions of sampled luminance, saturation, and complexity. High-saturation backgrounds must reduce glass saturation before increasing opacity. GPU tier detection may downgrade BLUR to TRANSLUCENT or SOLID, but playback chrome stays unified and low-cost.
+| Mode | Use | Rendering |
+| --- | --- | --- |
+| `full` | Paused/static bounded chrome over HTML content | Cached shape SDF + one neutral SVG displacement pass + CSS material rim |
+| `lite` | Visible controls during HTML video playback | Reduced-resolution cached map, reduced scale, one neutral displacement pass, no RGB recomposition |
+| `edge` | Popovers and broad WebView panels | Stable CSS edge/specular material, no runtime backdrop displacement |
+| `simulated` | Native VideoHost, fullscreen, 4K, unsupported SVG backdrop | Adaptive tint/readability + CSS thickness and edge light, no backdrop blur fallback |
+| `solid` | Software/very low GPU fallback | Readable solid surface, no optical work |
 
-For posters, prefer free work from the active playback path before background decoding: mpv playback may capture the current frame after playback stabilizes and once again on first pause, resize to 480px, and store it in the existing IndexedDB poster cache. HTML5 can keep the old hidden-video thumbnail fallback. Temporary mpv screenshot files must stay in app cache and be removed after reading.
+Broad surfaces must never use runtime SVG backdrop displacement. Bounded playback chrome is eligible only when artifact and frame-time checks pass.
 
-Formal-version polish now prioritizes playback compatibility over decorative overlay freedom for heavy media: MKV, Blu-ray transport streams, HEVC/H.265 elementary files, AVI/WMV/FLV/TS/M2TS/MTS/VOB/MPLS-style sources, HDR, and Dolby Vision candidates should prefer Compatibility Priority so color management, tone mapping, subtitles, and audio tracks stay reliable. Video color must never be made gray by CSS or glass; use mpv/libplacebo color handling, HDR peak detection, target colorspace hints, auto output levels, dithering, and conservative tone mapping instead of UI filters. User-facing errors must explain the situation in product terms such as "正在切换到兼容播放", "此视频需要兼容播放", and "字幕样式由文件控制"; do not expose HTML5, mpv, IPC, or VideoHost wording in ordinary failures. Official-build readiness includes automatic overwrite upgrades, clean uninstall behavior, versioned preference migration, first-start window-state cleanup, crash recovery UI, and a refined missing-poster path with higher-quality real-frame capture before fallback artwork.
+### Displacement map contract
 
-Lumi is now in Beta product polish rather than prototype exploration: treat it as a local-first premium Windows video player with the mixed character of IINA, Apple TV, and a native Windows media app. Ordinary UI must expose user concepts such as open file, continue watching, subtitles, speed, fullscreen, fit, and compatibility priority, while hiding implementation terms such as mpv, HTML5, VideoHost, IPC, and engine internals.
+- Inputs are measured `width`, `height`, computed `cornerRadius`, physical `edgeThickness`, target `displacementScale`, DPR tier, and quality tier.
+- Compute a rounded-rectangle signed distance field in real CSS-pixel geometry. Do not use fixed normalized dimensions such as `0.3 / 0.2 / 0.6`.
+- Center map values remain neutral at `0.5`; only the rounded perimeter carries displacement vectors.
+- The profile rises through the inner edge band, peaks before the boundary, and eases down at the outermost edge.
+- Encode X in R and Y in G. Use a single neutral `feDisplacementMap` for background lensing.
+- Do not reconstruct displaced R/G/B channels with `screen`; Chromium/WebView2 can produce full-width chromatic seams and alpha artifacts. Rim chroma belongs in CSS.
+- Use `color-interpolation-filters="sRGB"`, measured filter regions, and one filter definition per optical surface.
+- Cache maps by all geometry and quality inputs. Generate only on mount/resize/mode changes, never per pointer frame.
 
-Playback should feel like a polished macOS/IINA-style local player on first open: default rendering favors clean high-quality scaling and debanding without applying CSS filters, tint, or decorative effects to the video surface. Advanced playback controls may include custom speed and explicit-consent volume boost, but they should remain quiet and user-facing rather than technical.
+### Material layer order
 
-Future Lumi glass work may study `AndrewPrifer/liquid-dom`, `rdev/liquid-glass-react`, and `callstack/liquid-glass` for mechanism-level inspiration, but implementation must remain original and must not copy third-party source. Grouped glass controls should feel like Apple-style liquid material: adjacent buttons briefly connect, compress, and spring apart; playback chrome should prefer a more transparent center with stronger edge separation and opaque readable content; search/cover popovers should materialize from their trigger with continuous, interruptible motion rather than stiff modal scaling.
+```text
+backdrop sampler/refraction
+→ adaptive readability shield
+→ one-pixel directional volume
+→ localized specular rim
+→ restrained chromatic rim
+→ temporary group union/bridge
+→ sharp semantic content
+```
 
-Playback popovers such as settings, subtitles, and media information are allowed to opt into full liquid filtering even while the always-visible playback chrome remains low-cost. These popovers should follow the MIT liquid-glass-react and callstack liquid-glass model: clear/regular material, edge-only SVG displacement, chromatic edge separation, local liquid cells, and container-spacing merge feedback. Do not use plain translucent cards for these panels.
+Do not apply `opacity`, `filter`, `mask`, `mix-blend-mode`, or another `backdrop-filter` to ancestors of a sampling layer; these can create a backdrop root and cut the material off from the video.
+
+### Group contract
+
+- Related actions use one `LumiLiquidGlassGroup`, never overlapping complete `LumiLiquidGlass` instances.
+- The group owns one sample, one filter, one material edge, and one highlight field.
+- Buttons own semantics, focus, pointer hit areas, and content only; their backgrounds stay transparent.
+- A short-lived vector bridge may connect the active action to its nearest neighbor. The bridge adds no second blur or backdrop pass.
+- The top toolbar must not show separate white blobs behind actions.
+
+## 6. Interaction and motion
+
+- Pointer movement updates only CSS variables through direct style writes or one RAF-coalesced writer. Do not call React `setState` on every pointer move.
+- Do not force `top: 50%`, `left: 50%`, or `translate(-50%, -50%)` inside material components. Glass participates in normal flex/grid/document flow.
+- Press compression is restrained. Geometry/edge response must carry the liquid feeling; whole-control scaling is secondary.
+- Menus materialize from their trigger. Screen changes may use the View Transitions API when available.
+- Reduced motion removes spatial travel and spring overshoot while preserving state visibility.
+- Sleep-timer droplets may burst outward, but collapse opacity must finish around 70 ms and return around 150 ms so circles never visibly collect at the center.
+
+## 7. Adaptive readability
+
+- Sample low-frequency luminance, saturation, and complexity from the actual HTML video region when available.
+- Readability compensation is continuous, not a binary light/dark switch.
+- High saturation reduces material saturation before opacity increases.
+- Adjust localized shield alpha, text shadow, rim visibility, and tint; never gray or filter the video itself.
+- Native VideoHost uses available frame tint/readability information only. It does not pretend to sample live pixels through CSS.
+
+## 8. Performance budgets
+
+- Always-visible playback chrome is the strictest tier.
+- One group equals one backdrop/filter layer.
+- No per-button SVG filters in toolbars or transport groups.
+- No runtime turbulence, animated displacement-map regeneration, animated blur, full-surface shimmer, or broad `will-change` promotion.
+- Full mode may use DPR up to 2; lite mode uses reduced DPR and displacement strength.
+- Fullscreen, 4K, hidden controls, unsupported SVG backdrop, native VideoHost, and low GPU tiers downgrade automatically.
+- Keep a bounded LRU displacement-map cache and remove filter definitions on unmount.
+- Treat continuous Chrome frame drops, resize stalls, or shader stripes as release-blocking glass defects.
+
+## 9. Visual rules
+
+- Keep centers transparent; do not solve visibility with pearl-white fog, deep black fill, or broad cyan tint.
+- Avoid large external shadows, internal shadow masses, neon borders, colored bloom, and plastic-looking uniform white outlines.
+- Specular light is directional and localized. Chroma is occasional and edge-only.
+- Content stays fully opaque. Never apply optical filters to text, icons, subtitles, or the real video surface.
+- Home sidebar glass stays neutral clear. Popovers use one stable surface with flat controls.
+- Scrollable surfaces hide horizontal scrollbars and use a narrow low-contrast vertical thumb.
+
+## 10. Diagnostics and acceptance
+
+Use the local server and open the preview yourself. Do not hand server-start instructions to the user when you can run it.
+
+Required checks after material changes:
+
+1. `npm run typecheck`
+2. `npm run build`
+3. `git diff --check`
+4. Browser load, meaningful content, no Vite overlay, no application console errors.
+5. Same-state screenshots with the filter enabled and disabled over:
+   - a normal HTML image,
+   - an HTML5 video,
+   - the compatibility path documented as non-sampleable.
+6. Inspect `window.__lumiGlassDiagnostics()` and confirm the intended mode/filter count.
+7. Use `?glass-optics=full` only as a development diagnostic override; it must not change production policy.
+8. For visual handoff, update `design-qa.md` with source reference, implementation screenshot, viewport, state, findings, fixes, and exactly `final result: passed` or `blocked`.
+
+Acceptance requires visible background displacement on the HTML image and HTML5 paths with blur disabled. A transparent outline around unchanged content is not finished glass.
+
+## 11. Product behavior that must remain real
+
+- Picture-in-Picture uses the real system API. Compatibility playback temporarily hands the current source/position to HTML video for PiP and returns afterward.
+- Fit modes reach both paths: Fill, Fit, and Original map to their real engine capabilities.
+- File opening uses the Rust-owned Win32 picker plus a frontend in-flight lock.
+- ArrowRight hold reserves 320 ms for temporary 3× playback and restores speed on keyup, blur, visibility loss, source/engine change, or leaving the player.
+- Browser and native playback areas suppress default context menus; editable fields may keep theirs.
+- Drag-and-drop shows one whole-window native-quality affordance and accepts video plus subtitle files together.
+- Continue Watching reopens stored absolute paths in Tauri; browser-only history may request relocation once.
+
+## 12. Licensing and research basis
+
+Permissively licensed code may be adapted when it improves the product, but preserve copyright/license notices in `THIRD_PARTY_NOTICES.md`. Do not copy GPL/copyleft player code into the distributed app.
+
+Primary references:
+
+- Local reference: `C:/Users/94232/Desktop/liquid-glass-react-master/` (MIT). Learn from its backdrop/content separation, parameters, and edge intent; do not inherit forced center positioning, per-pointer React state, fixed shader geometry, or per-instance toolbar filters.
+- `https://github.com/rdev/liquid-glass-react` and Issues #3, #20, #22, #29: evidence for Chrome frame cost, forced centering, layer overlap, and shader stripe failure modes.
+- `https://github.com/shuding/liquid-glass`: minimal Canvas displacement map + SVG filter mechanism.
+- `https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDisplacementMap`: displacement formula and channel semantics.
+- `https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/backdrop-filter`: backdrop-root boundaries.
+- `https://developer.apple.com/videos/play/wwdc2025/219/`: lensing, adaptivity, functional-layer, and quiet-resting-state principles.
+- `https://developer.apple.com/videos/play/wwdc2025/310/`: group nearby glass shapes for uniform appearance and shared content sampling.
+- `https://bugs.webkit.org/show_bug.cgi?id=245510`: SVG URL backdrop displacement cannot be assumed outside Chromium/WebView2.
+- `https://github.com/AndrewPrifer/liquid-dom`: WebGPU is a future research path only; its DOM rendering currently requires WebGPU and experimental HTML-in-Canvas support.
+
+## 13. Distribution
+
+- Keep the public version in Beta until release gates pass.
+- Official release requires overwrite updates through the Tauri updater, clean uninstall, preference migration, crash recovery, Windows signing with timestamping, and silent NSIS update-flow tests.
+- Do not expose a fake updater when endpoints or signing keys are absent.
+- Installer artwork uses the official projector-and-shadow-puppet mark, product-level Simplified Chinese copy, and Windows 7/10-compatible rounded-region fallback with DWM enhancement where available.

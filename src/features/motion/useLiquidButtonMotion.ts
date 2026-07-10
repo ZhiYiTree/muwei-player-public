@@ -4,7 +4,7 @@ import { springBouncy, springGentle } from "./springEasings";
 
 const MOTION_SELECTOR = "button:not(:disabled):not([aria-disabled='true']), [data-liquid-cell='true']:not([aria-disabled='true'])";
 const BUTTON_SELECTOR = "button:not(:disabled):not([aria-disabled='true'])";
-const MERGE_DISTANCE = 34;
+const MERGE_DISTANCE = 42;
 
 function prefersReducedMotion() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -31,18 +31,18 @@ function setBridge(root: HTMLElement, target: HTMLElement, neighbor: HTMLElement
   gsap.set(root, {
     "--lumi-merge-x": `${startX}px`,
     "--lumi-merge-y": `${startY}px`,
-    "--lumi-merge-width": `${targetRect.width}px`,
-    "--lumi-merge-height": `${targetRect.height}px`,
+    "--lumi-merge-w": `${targetRect.width}px`,
+    "--lumi-merge-h": `${targetRect.height}px`,
     "--lumi-merge-opacity": 0.42,
   });
   gsap.to(root, {
     "--lumi-merge-x": `${left}px`,
     "--lumi-merge-y": `${top}px`,
-    "--lumi-merge-width": `${right - left}px`,
-    "--lumi-merge-height": `${bottom - top}px`,
-    "--lumi-merge-opacity": neighbor ? 0.72 : 0.34,
-    duration: neighbor ? 0.16 : 0.1,
-    ease: "power2.out",
+    "--lumi-merge-w": `${right - left}px`,
+    "--lumi-merge-h": `${bottom - top}px`,
+    "--lumi-merge-opacity": neighbor ? 0.82 : 0.38,
+    duration: neighbor ? 0.2 : 0.12,
+    ease: "power3.out",
     overwrite: "auto",
   });
 }
@@ -84,31 +84,36 @@ export function useLiquidButtonMotion(ref: RefObject<HTMLElement | null>, enable
       root.classList.add("is-liquid-merging");
       setBridge(root, target, nearest);
       gsap.to(target, {
-        scale: event.pointerType === "touch" ? 0.88 : 0.93,
-        "--lumi-button-glow": 0.34,
-        duration: 0.11,
-        ease: "power2.out",
+        scale: event.pointerType === "touch" ? 0.87 : 0.92,
+        y: event.pointerType === "touch" ? 1 : 0,
+        "--lumi-button-glow": 0.46,
+        duration: 0.12,
+        ease: "power3.out",
         overwrite: "auto",
       });
       const neighborElements = neighbors.map(({ sibling }) => sibling);
-      gsap.to(neighborElements, {
-        scale: event.pointerType === "touch" ? 1.05 : 1.032,
-        x: (index, sibling) => {
-          const siblingRect = sibling.getBoundingClientRect();
-          const direction = siblingRect.left < targetRect.left ? 1 : -1;
-          return direction * Math.max(2, Math.min(8, MERGE_DISTANCE - neighbors[index].gap + 1) * 0.22);
-        },
-        duration: 0.14,
-        ease: "power2.out",
-        overwrite: "auto",
-      });
+      if (neighborElements.length) {
+        gsap.to(neighborElements, {
+          scale: event.pointerType === "touch" ? 1.075 : 1.052,
+          x: (index, sibling) => {
+            const siblingRect = sibling.getBoundingClientRect();
+            const direction = siblingRect.left < targetRect.left ? 1 : -1;
+            return direction * Math.max(3, Math.min(10, MERGE_DISTANCE - neighbors[index].gap + 1) * 0.3);
+          },
+          duration: 0.18,
+          ease: "power3.out",
+          overwrite: "auto",
+        });
+      }
       const farSiblings = siblings.filter((sibling) => !neighborElements.includes(sibling));
-      gsap.to(farSiblings, {
-        scale: 1.006,
-        duration: 0.16,
-        ease: "power2.out",
-        overwrite: "auto",
-      });
+      if (farSiblings.length) {
+        gsap.to(farSiblings, {
+          scale: 1.01,
+          duration: 0.18,
+          ease: "power3.out",
+          overwrite: "auto",
+        });
+      }
     };
 
     const up = (event: Event) => {
@@ -125,14 +130,15 @@ export function useLiquidButtonMotion(ref: RefObject<HTMLElement | null>, enable
       gsap.to(buttons, {
         scale: 1,
         x: 0,
+        y: 0,
         "--lumi-button-glow": 0,
-        duration: 0.48,
+        duration: 0.58,
         ease: springBouncy,
         overwrite: "auto",
-        clearProps: "x,scale",
+        clearProps: "x,y,scale",
       });
       if (target) {
-        gsap.fromTo(target, { scale: 1.045 }, { scale: 1, duration: 0.34, ease: springGentle, overwrite: "auto", clearProps: "scale" });
+        gsap.fromTo(target, { scale: 1.075 }, { scale: 1, duration: 0.42, ease: springGentle, overwrite: "auto", clearProps: "scale" });
       }
     };
 

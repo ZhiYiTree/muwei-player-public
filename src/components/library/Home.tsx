@@ -5,6 +5,7 @@ import { formatTime } from "../../features/playback/playbackTypes";
 import { mediaHistory, useRecentMedia } from "../../features/storage/mediaHistoryStore";
 import { useMediaPoster } from "../../features/assets/useMediaPoster";
 import { LumiGlassButton, LumiGlassSurface, LumiGlassTile } from "../glass";
+import lumiLogo from "../../assets/lumi-logo.png";
 import { toast } from "../ui/Toast";
 import { LumiLineIcon } from "../ui/LumiLineIcon";
 import lumiPosterFallback from "../../assets/lumi-poster-fallback.png";
@@ -73,7 +74,7 @@ export function Home({ onChooseFile, onResumeRecent }: Props) {
         filteredItems={filtered} 
       />
       <LumiGlassSurface className="home-sidebar" preset="popover">
-        <div className="home-sidebar__brand"><span className="brand-mark">L</span><span><strong>Lumi</strong><small>本地影院</small></span></div>
+        <div className="home-sidebar__brand"><img className="home-sidebar__logo" src={lumiLogo} alt="幕微" /></div>
         <nav aria-label="主导航">
           <button className="is-current"><HomeIcon size={18} />首页</button>
           <button onClick={() => document.getElementById("recent-media")?.scrollIntoView({ behavior: "smooth" })}><Clock3 size={18} />最近播放</button>
@@ -82,7 +83,6 @@ export function Home({ onChooseFile, onResumeRecent }: Props) {
 
       <div className="home-content">
         <header className="home-header">
-          <div><span className="home-eyebrow">LUMI PLAYER</span><h1>你的本地影院</h1></div>
           <button id="spotlight-trigger" className="search-box" onClick={() => setSpotlightOpen(true)} aria-label="打开聚焦搜索" style={{ opacity: spotlightOpen ? 0 : 1, transition: "opacity 0.2s" }}>
             <Search size={17} />
             <span className="search-box__placeholder">搜索或打开... (⌘K)</span>

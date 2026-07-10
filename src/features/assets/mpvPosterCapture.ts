@@ -31,8 +31,11 @@ export async function captureMpvPoster(mediaId: string, options: { force?: boole
     if (!blob) return null;
     const posterKey = POSTER_KEY(mediaId);
     await assetStorage.savePoster({ mediaId, posterKey, blob, tint, width: canvas.width, height: canvas.height, createdAt: Date.now() });
+    const saved = await assetStorage.getPoster(mediaId);
+    if (!saved) return null;
     return { mediaId, posterKey, tint, width: canvas.width, height: canvas.height };
-  } catch {
+  } catch (err) {
+    console.warn("[Lumi] mpv poster capture failed:", err instanceof Error ? err.message : err);
     return null;
   }
 }

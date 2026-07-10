@@ -36,7 +36,7 @@ export const LumiGlassButton = forwardRef<HTMLButtonElement, Props>(function Lum
 
     // Only apply standalone spring if NOT inside an interactive glass container
     // (useLiquidButtonMotion handles buttons inside interactive containers)
-    const isInsideInteractive = !!button.closest(".lumi-glass.is-interactive");
+    const isInsideInteractive = !!button.closest(".lumi-glass.is-interactive, .lumi-glass-group[data-liquid-group='interactive']");
     if (isInsideInteractive) return;
 
     const down = (e: PointerEvent) => {

@@ -1,11 +1,13 @@
 import { assetStorage } from "./indexedDbAssetStorage";
 import { POSTER_KEY, type PosterGenerationResult } from "./assetTypes";
 import { extractFrameTint } from "./frameColor";
+import type { LocalFileSource } from "../filesystem/fileSystemTypes";
 
 /**
  * 缩略图生成器。
  *
- * 用临时 hidden <video> 加载文件 → seek 到 10% → canvas 截图 → jpeg blob → 存 IndexedDB。
+ * 浏览器：File → URL.createObjectURL → hidden <video> → seek → canvas 截图
+ * Tauri：  { path } → convertFileSrc → hidden <video> → seek → canvas 截图
  *
  * ponytail: 任何步骤失败都返回 null，UI 走 tint fallback。
  * 已有 poster 时跳过生成（调用方检查）。
@@ -15,7 +17,7 @@ const POSTER_WIDTH = 640;
 const JPEG_QUALITY = 0.82;
 
 export async function generatePoster(
-  file: File,
+  source: LocalFileSource,
   mediaId: string,
 ): Promise<PosterGenerationResult | null> {
   // 先查缓存
@@ -24,35 +26,40 @@ export async function generatePoster(
     return { mediaId, posterKey: existing.posterKey, tint: existing.tint, width: existing.width, height: existing.height };
   }
 
+  let resolvedUrl: ResolvedSourceUrl | null = null;
+  let video: HTMLVideoElement | null = null;
+
   try {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement("video");
+    resolvedUrl = await resolveSourceUrl(source);
+    video = document.createElement("video");
     video.muted = true;
     video.preload = "metadata";
-    video.src = url;
+    video.playsInline = true;
+    video.src = resolvedUrl.url;
+    const currentVideo = video;
 
     await new Promise<void>((resolve, reject) => {
-      video.addEventListener("loadedmetadata", () => resolve(), { once: true });
-      video.addEventListener("error", () => reject(new Error("metadata load failed")), { once: true });
+      currentVideo.addEventListener("loadedmetadata", () => resolve(), { once: true });
+      currentVideo.addEventListener("error", () => reject(new Error("metadata load failed")), { once: true });
       // 兜底超时
       window.setTimeout(() => reject(new Error("timeout")), 8000);
     });
 
-    const vw = video.videoWidth || 1920;
-    const vh = video.videoHeight || 1080;
+    const vw = currentVideo.videoWidth || 1920;
+    const vh = currentVideo.videoHeight || 1080;
     const scale = POSTER_WIDTH / vw;
-    const duration = video.duration || 0;
+    const duration = currentVideo.duration || 0;
     const captureTimes = pickCaptureTimes(duration);
     let best: { canvas: HTMLCanvasElement; score: number } | null = null;
 
     for (const captureTime of captureTimes) {
-      await seekTo(video, captureTime);
+      await seekTo(currentVideo, captureTime);
       const canvas = document.createElement("canvas");
       canvas.width = POSTER_WIDTH;
       canvas.height = Math.round(vh * scale);
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("no canvas ctx");
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(currentVideo, 0, 0, canvas.width, canvas.height);
       const score = posterScore(canvas);
       if (!best || score > best.score) best = { canvas, score };
     }
@@ -66,7 +73,7 @@ export async function generatePoster(
     if (!blob) throw new Error("toBlob failed");
 
     const posterKey = POSTER_KEY(mediaId);
-    await assetStorage.savePoster({
+    const asset = {
       mediaId,
       posterKey,
       blob,
@@ -74,13 +81,31 @@ export async function generatePoster(
       height: canvas.height,
       tint,
       createdAt: Date.now(),
-    });
+    };
+    await assetStorage.savePoster(asset);
+    const saved = await assetStorage.getPoster(mediaId);
+    if (!saved) throw new Error("poster cache unavailable");
 
-    URL.revokeObjectURL(url);
     return { mediaId, posterKey, tint, width: canvas.width, height: canvas.height };
   } catch {
     return null;
+  } finally {
+    if (video) {
+      video.removeAttribute("src");
+      video.load();
+    }
+    if (resolvedUrl?.revoke) URL.revokeObjectURL(resolvedUrl.url);
   }
+}
+
+/** Resolve a LocalFileSource to a URL the <video> element can load. */
+type ResolvedSourceUrl = { url: string; revoke: boolean };
+
+async function resolveSourceUrl(source: LocalFileSource): Promise<ResolvedSourceUrl> {
+  if (source instanceof File) return { url: URL.createObjectURL(source), revoke: true };
+  // Tauri native path → convertFileSrc
+  const { convertFileSrc } = await import("@tauri-apps/api/core");
+  return { url: convertFileSrc(source.path), revoke: false };
 }
 
 function pickCaptureTimes(duration: number): number[] {
@@ -134,7 +159,7 @@ function seekTo(video: HTMLVideoElement, time: number): Promise<void> {
 }
 
 /** 开发用：强制重新生成（不检查缓存） */
-export async function regeneratePoster(file: File, mediaId: string): Promise<PosterGenerationResult | null> {
+export async function regeneratePoster(source: LocalFileSource, mediaId: string): Promise<PosterGenerationResult | null> {
   await assetStorage.removePoster(mediaId);
-  return generatePoster(file, mediaId);
+  return generatePoster(source, mediaId);
 }

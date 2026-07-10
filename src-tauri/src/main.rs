@@ -88,5 +88,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("failed to run Lumi Player");
+        .expect("failed to run 幕微");
 }

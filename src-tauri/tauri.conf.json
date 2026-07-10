@@ -1,19 +1,31 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Lumi Player",
+  "productName": "幕微",
   "version": "0.1.0-beta.6",
   "identifier": "app.lumi.player",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && cd installer && cargo build --release && cd ..\\src-tauri && copy /Y ..\\installer\\target\\release\\lumi-installer.exe lumi-installer.exe",
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Lumi Player", "width": 1440, "height": 960, "minWidth": 900, "minHeight": 640, "decorations": false }],
+    "windows": [
+      {
+        "title": "幕微",
+        "width": 1440,
+        "height": 960,
+        "minWidth": 900,
+        "minHeight": 640,
+        "decorations": false
+      }
+    ],
     "security": {
       "csp": null,
-      "assetProtocol": { "enable": true, "scope": [] }
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
     }
   },
   "bundle": {
@@ -21,15 +33,65 @@
     "targets": "nsis",
     "fileAssociations": [
       {
-        "ext": ["mp4", "m4v", "mov", "webm", "mkv", "avi", "hevc", "h265", "ts", "m2ts", "wmv", "flv"],
-        "name": "Lumi Player Video",
+        "ext": [
+          "mp4",
+          "m4v",
+          "mov",
+          "webm",
+          "mkv",
+          "avi",
+          "hevc",
+          "h265",
+          "ts",
+          "m2ts",
+          "mts",
+          "m2v",
+          "vob",
+          "mpls",
+          "wmv",
+          "flv"
+        ],
+        "name": "幕微视频",
         "description": "Video file",
         "role": "Viewer",
         "rank": "Default"
       }
     ],
-    "externalBin": ["binaries/mpv"],
-    "resources": ["THIRD-PARTY-NOTICES.md", "licenses/mpv-LICENSE.GPL.txt", "licenses/mpv-Copyright.txt"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"]
+    "externalBin": [
+      "binaries/mpv"
+    ],
+    "resources": [
+      "THIRD-PARTY-NOTICES.md",
+      "licenses/mpv-LICENSE.GPL.txt",
+      "licenses/mpv-Copyright.txt",
+      "lumi-installer.exe"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installerIcon": "installer-assets/lumi-installer.ico",
+        "uninstallerIcon": "installer-assets/lumi-uninstaller.ico",
+        "sidebarImage": "installer-assets/lumi-installer-sidebar.bmp",
+        "headerImage": "installer-assets/lumi-installer-header.bmp",
+        "uninstallerHeaderImage": "installer-assets/lumi-uninstaller-header.bmp",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "customLanguageFiles": {
+          "SimpChinese": "installer-assets/SimpChinese.nsh"
+        },
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   }
 }

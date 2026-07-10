@@ -30,7 +30,7 @@ if (-not $explorer) {
 if (-not $explorer) { throw "Explorer window did not open." }
 
 $app = Get-Process -Name lumi-player | Select-Object -First 1
-if (-not $app) { throw "Lumi Player is not running." }
+if (-not $app) { throw "幕微 is not running." }
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type @'

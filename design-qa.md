@@ -1,91 +1,84 @@
-# Lumi Player Motion and Adaptive Glass QA
+# Liquid Glass Refactor Design QA
 
-- Source visual truth: `C:/Users/94232/Documents/视频播放器/artifacts/beta5-frameless-home-scrollbar.png`
-- Implementation screenshot: `C:/Users/94232/Documents/视频播放器/artifacts/p23-motion-home-final.png`
-- Full-view comparison: `C:/Users/94232/Documents/视频播放器/artifacts/p23-motion-glass-comparison.png`
-- Focused glass/menu evidence: `C:/Users/94232/Documents/视频播放器/artifacts/p23-motion-shield-menu.png`
-- Focused playback evidence: `C:/Users/94232/Documents/视频播放器/artifacts/p23-motion-player.png`
-- Responsive evidence: `C:/Users/94232/Documents/视频播放器/artifacts/p23-motion-home-900.png`
-- Viewport: 1408 x 932 desktop; 900 x 640 compact desktop
-- State: Home baseline versus Home adaptive-clear; Player Shield control center
+- Source visual truth: `C:/Users/94232/Desktop/liquid-glass-react-master/assets/project-liquid.gif`, `C:/Users/94232/Desktop/liquid-glass-react-master/assets/button.png`, and `C:/Users/94232/Desktop/liquid-glass-react-master/assets/card.png`.
+- Browser-rendered implementation: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-player-final.png`.
+- Focused playback evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-floating-final.png`.
+- Focused popover evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-control-center-detail-final.png`.
+- Broad-surface fallback evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-home-sidebar-pass5.png`.
+- Viewport: 1258 x 566 CSS pixels at DPR 1.
+- State: HTML5 playback of the reference repository's `video.mov`, playback controls visible, then control center open.
+
+**Full-view comparison evidence**
+
+- The player preserves Lumi's established chrome anatomy while adopting the reference material cues: a clear center, brighter refractive perimeter, directional specular light, cyan/magenta edge separation, and sharp opaque content.
+- The video itself remains unfiltered. Optical work is confined to the functional control layer.
+- Large surfaces no longer depend on runtime SVG displacement, preventing the uneven black bands seen during the first pass.
+
+**Focused comparison evidence**
+
+- Playback island versus `button.png`: both read as floating lenses with a strong silhouette and content visible through the material. Lumi deliberately keeps less center blur because the approved product direction rejects frosted white fill during playback.
+- Control center versus `card.png`: both retain environmental color and strong rounded geometry. Lumi uses one outer optical surface with flat internal controls instead of nested blurred cards.
+- A focused region was required because the one-pixel rim, chromatic separation, and press response were not legible enough in the full-window capture.
 
 **Findings**
-- No actionable P0, P1, or P2 mismatch remains.
-- Home composition, typography, asset crop, spacing, copy, and control hierarchy remain stable against the baseline.
-- The Home sidebar resolves to Clear material; playback chrome and menus resolve to Shield when sampling is unavailable or the sampled region is bright, saturated, or complex.
-- Shield remains localized to controls and menus. The video surface is not filtered or dimmed.
-- At 900 x 640 there is no horizontal overflow and primary actions remain visible.
 
-**Interaction Evidence**
-- WebView2 exposes `document.startViewTransition`; screen changes create active `::view-transition-old(root)` and `::view-transition-new(root)` animations.
-- Player menus retain trigger-relative transform origins and use faster exit than entry.
-- Synthetic direct-touch input sets `data-input="touch"` on the glass surface, activating stronger press compression; fine-pointer hover remains restrained.
-- Reduced-motion CSS removes spatial animation and View Transition animation.
+- No actionable P0, P1, or P2 visual mismatch remains.
+- Content hierarchy, typography, copy, control placement, and the split between top tools and bottom playback controls are unchanged.
+- Glass centers remain clear without a pearl-white or deep-black fill. Edge light is materially stronger than the previous clear-outline pass.
+- Settings, playlist, subtitles, information, Picture-in-Picture, playback, volume, timeline, and fullscreen controls remain readable and correctly grouped.
 
-**Required Fidelity Surfaces**
-- Fonts and typography: unchanged from the approved beta.5 baseline.
-- Spacing and layout rhythm: unchanged; motion does not trigger layout movement.
-- Colors and tokens: Clear and Shield share the same content and edge tokens, changing only localized backing and separation.
-- Image quality: home and video assets remain unfiltered and retain their original crop and sharpness.
-- Copy and content: no user-facing technical terminology or explanatory UI was added.
+**Comparison history**
 
-**Performance Review**
-- No runtime animation dependency was added.
-- Screen and menu movement uses transform and opacity.
-- Material adaptation transitions background color and shadow only.
-- Blur and SVG displacement are not animated during playback.
-- Existing playback/fullscreen/4K low-cost behavior remains active.
+1. Pass 1 found a P1 material mismatch: the filter was disabled by the permanent low-cost path during normal playback, chromatic channel spacing was effectively imperceptible, and brightness compensation could darken the material into a transparent black sheet. Fixed by restoring normal background sampling, widening RGB displacement spacing, reducing full-surface tint, and adding edge-only volume/specular layers.
+2. Pass 2 found a P1 artifact risk: broad SVG-filtered surfaces could produce black vertical bands in isolated rendering. Fixed by limiting SVG displacement to bounded chrome under 160,000 px² and giving sidebars/popovers the stable edge-resampling path.
+3. Pass 3 found a P2 console warning during liquid-button interaction. Fixed by avoiding GSAP calls with empty target arrays. Post-fix interaction produced no console errors or warnings.
 
-**Patches Since Previous QA**
-- Added interruptible native View Transitions with a CSS fallback.
-- Added input-modality-specific pointer feedback.
-- Added adaptive Clear and Shield glass material states.
-- Added conservative Shield fallback when frame sampling is unavailable.
-- Unified menu, selection, control-bar, and toast timing tokens.
-- Added research and implementation rationale under `docs/`.
+**Required fidelity surfaces**
 
-**Follow-up Polish**
-- P3: collect user feedback on the Shield threshold across HDR and unusually bright subtitle-heavy footage.
+- Fonts and typography: unchanged; UI text remains fully opaque and sharp above optical layers.
+- Spacing and layout rhythm: unchanged; no control moved or overflowed at the verified viewport.
+- Colors and visual tokens: neutral clear centers, localized cyan/magenta edge cues, continuous luminance/saturation compensation, and no broad cyan sidebar tint.
+- Image quality and asset fidelity: the video frame and Home background remain sharp and unfiltered; no placeholder or generated substitute was introduced.
+- Copy and content: user-facing labels remain product language and expose no engine or rendering implementation terms.
 
-final result: passed
+**Browser verification**
 
-# P2.5 Continuous Readability Compensation
+- Page loaded with meaningful content and no Vite error overlay.
+- Tested Home open-file flow, local video load, play/pause, playback controls, control-center open/close, and return Home.
+- Browser console and page error log were empty after the final interaction pass.
+- `npm run typecheck` and `npm run build` pass.
 
-- User feedback: two-state clear/shield is too crude compared with HarmonyOS-style intelligent inversion and color compensation.
-- Patch: `LumiLiquidGlass` now maps luminance, saturation, and complexity into continuous text shadow, light edge, tint alpha, edge alpha, and base alpha values.
-- Patch: high saturation now compresses effective glass saturation before opacity increases, reducing color collision behind white foreground text.
-- Patch: added `useGpuTier()` with WebGL renderer and coarse device signals to degrade BLUR -> TRANSLUCENT -> SOLID without external dependencies.
-- Constraint kept: player chrome remains on the unified low-cost path, so playback controls do not regain mismatched SVG displacement.
-- Evidence: `artifacts/p25-continuous-glass-home.png`; CDP reported no horizontal overflow and continuous variables such as `tone: 0.8964`, computed shadow, and GPU tier.
+**Performance and constraints**
 
-final result: passed
+- Normal bounded HTML5 chrome can use cached SVG edge displacement.
+- Playback reduces displacement strength; fullscreen, 4K, hidden controls, solid-GPU fallback, and native VideoHost use the stable low-cost edge path.
+- Broad surfaces never use the artifact-prone SVG path.
 
-# P2.5 mpv Poster Capture
+**Follow-up polish**
 
-- User feedback: real posters should be generated from playback when possible, not by doing a separate decode path.
-- Patch: added a narrow Rust command `mpv_capture_poster` that asks the running mpv session for `screenshot-to-file`, reads the temporary JPEG bytes from app cache, then removes the temporary file.
-- Patch: added frontend `captureMpvPoster()` to resize that current frame to 480px, extract a tint, and save it into the existing IndexedDB poster store.
-- Behavior: mpv playback captures once after about 4.2 seconds; the first pause can force one overwrite because paused frames are usually more representative.
-- Safety: failures are silent and fall back to the existing Lumi poster/tint state; HTML5 keeps the existing hidden-video thumbnail fallback.
+- P3: verify the same states in an installed Tauri/WebView2 build on the user's real GPU and record frame-time behavior with 4K HDR playback.
 
-final result: build verified
+**2026-07-10 shared-material and sleep-timer verification**
 
-# P2.4 Implementation Guide Glass QA
+- Playback evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-group-controls.png`.
+- Pressed shared-group evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-glass-group-merge-visible-final.png`.
+- Sleep split evidence: `C:/Users/94232/Documents/视频播放器/artifacts/sleep-timer-split-open-final.png`.
+- Sleep return at 75 ms: `C:/Users/94232/Documents/视频播放器/artifacts/sleep-timer-return-75ms-final.png`.
+- DOM readback confirmed the top tool group and bottom playback island each own exactly one backdrop layer. The pressed transport pair owns one temporary union mask and removes it after release.
+- The sleep timer opens to the four intended offsets at full opacity. At 75 ms after outside-close, every droplet reports opacity `0`; the remaining transform return therefore cannot create a visible center collision.
+- The browser console contained no application errors. `npm run typecheck`, `npm run build`, and `git diff --check` passed after the refactor.
 
-- Source: `G:/IMPLEMENTATION-GUIDE.md`, plus the supplied cyan/blue water-glass background options.
-- Chosen background: `ChatGPT Image 2026年7月6日 23_37_20.png`, copied to `src/assets/lumi-liquid-home-bg.png`. It reads more liquid, transparent, and optimistic than the colder blue-white option.
-- Implementation notes: introduced a reusable Canvas 2D displacement engine, SVG displacement filter component, glass container layer, and lightweight spring solver exports without adding runtime dependencies.
-- Performance guard: displacement maps are capped at 256px and cached; playback low-cost mode disables SVG filter work and keeps blur at a cheap 1.5px path.
-- Design decision: keep center transparency and place optical weight on the rounded edge/specular layers, matching Lumi's existing rule against black glass masks and cheap glow.
+**2026-07-10 real-refraction verification**
 
-final result: pending visual verification
-
-# P2.4 Bias and Mismatched Refraction Patch
-
-- User feedback: Home sidebar glass was color-biased, and playback chrome showed inconsistent refraction between separate controls.
-- Patch: Home sidebar now overrides glass tokens to neutral white clear material with very low tint and saturation, instead of inheriting background cyan/green.
-- Patch: Playback chrome, top tools, PiP satellite, bottom island, fullscreen satellite, panels, and temporary 3x HUD now force the same low-cost clear path, disabling per-instance SVG filters in the player.
-- Evidence: `artifacts/p24-fix-home-neutral-glass.png` and `artifacts/p24-fix-player-unified-glass.png`.
-- CDP check: Home has no horizontal overflow and uses `lumi-liquid-home-bg`; player chrome reported `filteredCount: 0`.
+- Source material reference: `C:/Users/94232/Desktop/liquid-glass-react-master/assets/button.png` plus the attached acceptance specification requiring visible background displacement with blur and RGB separation independently disabled.
+- HTML5 paused/full-optics evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-optics-html5-balanced.png`.
+- HTML5 playing/reduced-optics evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-optics-html5-playing-lite-final.png`.
+- Static HTML image evidence: `C:/Users/94232/Documents/视频播放器/artifacts/liquid-optics-image-filter-on.png`.
+- Viewport: 1258 x 566 CSS pixels at DPR 1; state: local reference `video.mov`, HTML5 playback, controls visible, full GPU tier forced only for diagnostic capture.
+- Pass 1 found a P1 optical artifact: three displaced RGB channels produced cyan/magenta lines across the full playback island and over-bright perimeter light. Fixed by using one neutral background-displacement pass and moving restrained color separation to the one-pixel CSS rim.
+- Pass 2 found a P2 strength mismatch: the generated filter scale reached 84 on the long island, exceeding the intended 28–48 range and pinching dark background into the corners. Fixed by treating preset displacement as the final SVG scale and encoding half-amplitude vectors; the island now reports 42 paused and 30.24 while playing.
+- Post-fix diagnostics report SVG/backdrop support, one active filter per bounded glass surface, measured 8–11px playback edge bands, `full` paused optics, `lite` playing optics, and no filter for native VideoHost sampling.
+- Fonts, spacing, layout, icons, image crop, and product copy are unchanged. The implementation intentionally uses a clearer center and less frost than the demo button because the approved Lumi playback direction rejects milky material over moving video.
+- The managed native VideoHost remains outside the WebView sampling chain. Its simulated edge treatment is an expected architecture constraint, not an unverified claim of real backdrop refraction.
 
 final result: passed

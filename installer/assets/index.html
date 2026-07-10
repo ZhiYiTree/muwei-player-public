@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>幕微 安装程序</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="titlebar">
+    <div class="title-brand">
+      <span class="title-brand__lens" aria-hidden="true"></span>
+      <span>幕微</span>
+    </div>
+    <div class="title-btns">
+      <button class="tb-btn" onclick="minimize()" aria-label="最小化">
+        <svg width="10" height="10" viewBox="0 0 10 1"><rect width="10" height="1.2" rx="0.6" fill="currentColor"/></svg>
+      </button>
+      <button class="tb-btn tb-close" onclick="closeWin()" aria-label="关闭">
+        <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1" y1="1" x2="9" y2="9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><line x1="9" y1="1" x2="1" y2="9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===== Welcome ===== -->
+  <section id="page-welcome" class="page active">
+    <div class="logo-wrap">
+      <img class="logo-img" src="logo.png" alt="幕微" draggable="false">
+    </div>
+    <h1 class="app-name">幕微</h1>
+    <p class="app-sub">安静的本地视频播放器</p>
+    <button class="btn-primary" onclick="quickInstall()">立即安装</button>
+    <button class="btn-custom" onclick="customInstall()">自定义安装</button>
+    <p class="version-text">v<span id="verText"></span></p>
+  </section>
+
+  <!-- ===== Custom path page ===== -->
+  <section id="page-custom-path" class="page">
+    <div class="logo-wrap">
+      <img class="logo-img-sm" src="logo.png" alt="" draggable="false">
+    </div>
+    <p class="app-sub" style="margin-bottom:12px">选择安装位置</p>
+    <div class="path-chip" onclick="browsePath()" title="点击更换">
+      <svg class="path-icon" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 4h4l2 2h6v7H2V4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+      <span id="installPath" class="path-text"></span>
+    </div>
+    <button class="btn-primary" onclick="confirmCustomInstall()">安装</button>
+    <button class="btn-text" onclick="showPage('welcome')" style="margin-top:8px">返回</button>
+  </section>
+
+  <!-- ===== Installing ===== -->
+  <section id="page-installing" class="page">
+    <div class="install-visual">
+      <img class="logo-img-sm" src="logo.png" alt="" draggable="false">
+      <div class="ring-loader">
+        <svg viewBox="0 0 60 60" width="60" height="60">
+          <circle cx="30" cy="30" r="26" fill="none" stroke="#F5F5F7" stroke-width="3"/>
+          <circle cx="30" cy="30" r="26" fill="none" stroke="#4052FF" stroke-width="3"
+            stroke-linecap="round" stroke-dasharray="100 164" class="ring-spin"/>
+        </svg>
+      </div>
+    </div>
+    <h2 class="status-title">正在安装</h2>
+    <p class="status-sub" id="installingPath"></p>
+    <div class="progress-track">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+    <p id="progressText" class="progress-text">准备中…</p>
+  </section>
+
+  <!-- ===== Complete ===== -->
+  <section id="page-complete" class="page">
+    <div class="complete-visual">
+      <img class="logo-img-sm" src="logo.png" alt="" draggable="false">
+      <div class="check-badge">
+        <svg viewBox="0 0 32 32" width="30" height="30">
+          <circle cx="16" cy="16" r="14" fill="#34C759" class="check-bg"/>
+          <path class="check-path" d="M9 16.5 L13.5 21 L23 11" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+    </div>
+    <h2 class="status-title">安装完成</h2>
+    <p class="status-sub">幕微已准备就绪</p>
+    <button class="btn-primary" onclick="launchApp()">打开幕微</button>
+  </section>
+
+  <!-- ===== Error ===== -->
+  <section id="page-error" class="page">
+    <div class="logo-wrap">
+      <img class="logo-img-sm" src="logo.png" alt="" draggable="false" style="opacity:0.45">
+    </div>
+    <h2 class="status-title" style="color:#FF3B30">安装失败</h2>
+    <p class="status-sub" id="errorMsg">请重试或联系支持</p>
+    <button class="btn-primary" onclick="closeWin()">关闭</button>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

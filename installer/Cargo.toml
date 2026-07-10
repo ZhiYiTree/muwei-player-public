@@ -1,0 +1,30 @@
+[package]
+name = "lumi-installer"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+bundled-setup = []
+
+[dependencies]
+wry = { version = "0.47", default-features = false, features = ["os-webview", "protocol"] }
+tao = "0.32"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+http = "1"
+rfd = "0.14"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

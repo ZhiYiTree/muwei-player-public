@@ -21,7 +21,7 @@ export const HTML5_CAPABILITIES: EngineCapabilities = {
   supportsAudioTracks: false,
   supportsVideoHost: false,
   supportsFrameTintSampling: true,
-  supportsVolumeBoost: false,
+  supportsVolumeBoost: true,
 };
 
 export const MPV_CAPABILITIES: EngineCapabilities = {
